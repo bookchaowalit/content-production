@@ -107,9 +107,18 @@ def test_check_boxes_flags_horizontal_overflow():
     assert any("outside the canvas" in w for w in warn)
 
 
-def test_split_warns_when_copy_is_taller_than_its_panel():
+def test_split_shrinks_long_copy_into_its_panel_and_flags_the_cut():
     lay = T.split({"eyebrow": "x", "title": "คำ " * 60, "subtitle": "ยาว " * 80, "cta": "ok"}, T.load_brand(None), 600, 640)
-    assert lay.warnings and "taller than its panel" in lay.warnings[0]
+    assert all(bx.y + bx.h <= 640 for bx in lay.boxes)  # nothing below the canvas, CTA included
+    warn = cli.check_boxes(lay.boxes, Image.new("RGB", (600, 640), (250, 250, 250)), T.load_brand(None), 600, 640)
+    assert any("text cut" in w for w in warn)
+
+
+def test_cut_labels_are_reported():
+    lay = T.card({"eyebrow": "very long eyebrow label " * 8, "title": "Hi", "cta": "press this button now " * 8,
+                  "footer": "a-very-long-footer.example.com/" * 6}, T.load_brand(None), 600, 315)
+    warn = cli.check_boxes(lay.boxes, Image.new("RGB", (600, 315), (20, 20, 20)), T.load_brand(None), 600, 315)
+    assert {w.split(":")[0] for w in warn if "ellipsis" in w} >= {"eyebrow", "cta", "footer"}
 
 
 def test_final_refuses_paid_work_without_yes_when_not_interactive(monkeypatch):

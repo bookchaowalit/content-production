@@ -36,20 +36,35 @@ if not base:
     fail("no metadataBase: new URL(...) in app/layout.tsx")
 origin = base.group(1).strip()
 
-og = re.search(r"^(\s*)openGraph: \{ (.*) \},\n", t, re.MULTILINE)
+
+
+def root_span(text: str) -> tuple[int, int]:
+    """Start and end of the `export const metadata = { ... };` object: only that block is edited."""
+    m = re.search(r"^export const metadata\b[^=\n]*= \{\n", text, re.MULTILINE)
+    if not m:
+        fail("no `export const metadata = {` block")
+    end = text.find("\n};", m.end())
+    if end < 0:
+        fail("cannot find the end of the metadata block (`};` on its own line)")
+    return m.end(), end + 1  # keep the last property's newline inside the block
+
+
+s0, e0 = root_span(t)
+blk = t[s0:e0]
+og = re.search(r"^(\s*)openGraph: \{ (.*) \},\n", blk, re.MULTILINE)
 if not og:
     fail("no single-line root openGraph")
 ind = og.group(1)
-if re.search(r"^\s*twitter: \{\s*$", t, re.MULTILINE):
+if re.search(r"^\s*twitter: \{\s*$", blk, re.MULTILINE):
     fail("multi-line twitter block")
-twitter_lines = re.findall(r"^\s*twitter:.*$", t, re.MULTILINE)
-tw = re.search(r"^\s*twitter: \{ (.*) \},\n", t, re.MULTILINE)
+twitter_lines = re.findall(r"^\s*twitter:.*$", blk, re.MULTILINE)
+tw = re.search(r"^\s*twitter: \{ (.*) \},\n", blk, re.MULTILINE)
 if len(twitter_lines) > 1 or (twitter_lines and not tw):
     fail(f"twitter is not one single-line object literal: {twitter_lines[0].strip()}")
 kept: list[str] = []
 if tw:
     # keep only simple `key` / `key: value` entries; drop the text and image fields the card supplies
-    for entry in (e.strip() for e in tw.group(1).split(",")):
+    for entry in (e.strip() for e in tw.group(1).split(",") if e.strip()):
         m = re.fullmatch(r"(\w+)(\s*:\s*(\"[^\"]*\"|'[^']*'|`[^`]*`|[\w.]+))?", entry)
         if not m:
             fail(f"twitter entry it cannot read safely: {entry}")
@@ -94,16 +109,20 @@ t = (
     + t[meta.start() :]
 )
 
-og = re.search(r"^(\s*)openGraph: \{ (.*) \},\n", t, re.MULTILINE)
+s0, e0 = root_span(t)
+blk = t[s0:e0]
+og = re.search(r"^(\s*)openGraph: \{ (.*) \},\n", blk, re.MULTILINE)
 assert og
-og_line = f"{ind}openGraph: {{ {og.group(2)}, ...SOCIAL_CARD.openGraph }},\n"
+og_body = og.group(2).rstrip().rstrip(",").rstrip()  # `{ title, }` is valid TS: no double comma
+og_line = f"{ind}openGraph: {{ {og_body}, ...SOCIAL_CARD.openGraph }},\n"
 tw_line = f"{ind}twitter: {{ {', '.join(kept)}, ...SOCIAL_CARD.twitter }},\n" if kept else f"{ind}twitter: SOCIAL_CARD.twitter,\n"
-tw = re.search(r"^\s*twitter: \{ (.*) \},\n", t, re.MULTILINE)
+tw = re.search(r"^\s*twitter: \{ (.*) \},\n", blk, re.MULTILINE)
 if tw:
-    t = t.replace(tw.group(0), tw_line)
-    t = t.replace(og.group(0), og_line)
+    blk = blk.replace(tw.group(0), tw_line, 1)
+    blk = blk.replace(og.group(0), og_line, 1)
 else:
-    t = t.replace(og.group(0), og_line + tw_line)
+    blk = blk.replace(og.group(0), og_line + tw_line, 1)
+t = t[:s0] + blk + t[e0:]
 lay.write_text(t)
 
 fonts = re.search(r'import \{ ([^}]+) \} from "next/font/google"', t)

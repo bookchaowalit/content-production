@@ -63,7 +63,9 @@ def import_model(path: str) -> list:
     for o in new:  # imported cameras/lights would fight the studio rig
         if o.type in ("CAMERA", "LIGHT"):
             bpy.data.objects.remove(o, do_unlink=True)
-    return [o for o in bpy.data.objects if o not in before]
+    # only what is in the scene: objects a .blend keeps hidden from render are loaded but not linked,
+    # and must not count for framing
+    return [o for o in bpy.data.objects if o not in before and o.name in scene.objects]
 
 
 def make_material(color, metallic, roughness):

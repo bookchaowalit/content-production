@@ -362,6 +362,8 @@ def check_boxes(boxes, bg, brand, W, H) -> list[str]:
     warn = []
     u = min(W, H)
     for bx in boxes:
+        if bx.cut:
+            warn.append(f"{bx.role}: label cut with an ellipsis (shorten it)")
         if bx.fit and bx.fit.truncated:
             warn.append(f"{bx.role}: text cut to {len(bx.fit.lines)} lines (shorten it)")
         elif bx.fit and bx.fit.shrunk_to_min:
@@ -440,9 +442,10 @@ def cmd_check(a: argparse.Namespace) -> None:
         rep = p / "report.json" if p.is_dir() else None
         if rep and rep.exists():
             for r in json.loads(rep.read_text()):
-                fp = Path(r["file"])
-                if not fp.exists():  # report written with a relative path, or the folder was moved
-                    fp = p / fp.name
+                # the folder being checked wins over the path stored at render time (copied or moved reports)
+                fp = p / Path(r["file"]).name
+                if not fp.exists():
+                    fp = Path(r["file"])
                 ok = fp.exists()
                 print(("OK  " if ok and not r["warnings"] else "WARN"), fp.name, r["size"], *r["warnings"], "" if ok else "(missing)")
             continue

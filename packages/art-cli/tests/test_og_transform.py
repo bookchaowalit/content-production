@@ -89,3 +89,20 @@ def test_refuses_to_overwrite_an_existing_og_test(tmp_path: pathlib.Path) -> Non
     assert res.returncode == 2
     assert (tmp_path / "tests/og.test.ts").read_text() == "// mine\n"
     assert not (tmp_path / "lib/social-card.ts").exists()
+
+
+def test_edits_only_the_root_metadata_block(tmp_path: pathlib.Path) -> None:
+    helper = 'const pageMeta = {\n  openGraph: { type: "article" },\n};\n\n'
+    layout = LAYOUT.replace("export const metadata", helper + "export const metadata")
+    assert run(tmp_path, layout).returncode == 0
+    out = (tmp_path / "app/layout.tsx").read_text()
+    assert '  openGraph: { type: "article" },\n};' in out  # helper untouched
+    assert out.index("const SOCIAL_CARD") < out.index("...SOCIAL_CARD.openGraph")
+
+
+def test_trailing_comma_in_open_graph_gets_no_second_comma(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace('siteName: "Demo" },', 'siteName: "Demo", },')
+    assert run(tmp_path, layout).returncode == 0
+    out = (tmp_path / "app/layout.tsx").read_text()
+    assert ",," not in out.replace(" ", "")
+    assert 'siteName: "Demo", ...SOCIAL_CARD.openGraph }' in out

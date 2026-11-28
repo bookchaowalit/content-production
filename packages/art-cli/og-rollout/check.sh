@@ -7,7 +7,7 @@ cd "$wt" || exit 1
 step() { echo "== $1" >>$log; shift; "$@" >>$log 2>&1; rc=$?; [ $rc -eq 0 ] || { echo "FAIL $repo at: $*" ; tail -30 $log; exit 1; }; }
 [ -d node_modules ] || step "npm ci" npm ci --no-audit --no-fund --prefer-offline
 export NEXT_PUBLIC_SITE_URL=$live
-for s in test lint typecheck; do jq -e ".scripts.$s" package.json >/dev/null && step "$s" npm run -s $s; done
+for s in test lint typecheck; do step "$s" npm run -s --if-present $s; done
 step build npm run -s build
 curl -s -o /dev/null -m 2 localhost:$port && { echo "FAIL port $port is already serving something; pick a free port"; exit 1; }
 npx next start -p $port >>$log 2>&1 & pid=$!
@@ -20,7 +20,9 @@ static=$(find $appdir -name 'page.tsx' -o -name 'page.ts' -o -name 'page.mdx' | 
 urls=$(printf '%s\n' $urls $live/ $static | sed -E 's#/$##' | sort -u)
 bad=0; n=0
 for u in $urls; do
-  path=${u#$live}; path=${path:-/}; html=$(curl -sL "localhost:$port${path:-/}")
+  path=${u#$live}; path=${path:-/}
+  body=$(mktemp); code=$(curl -sL -o "$body" -w '%{http_code}' "localhost:$port${path:-/}"); html=$(cat "$body"); rm -f "$body"
+  case $code in 2??) ;; *) n=$((n+1)); bad=$((bad+1)); echo "HTTP $code on ${path:-/}"; continue;; esac
   n=$((n+1))
   echo "$html" | grep -q "property=\"og:image\" content=\"$live/og.png\"" && echo "$html" | grep -q 'name="twitter:card" content="summary_large_image"' && echo "$html" | grep -q "name=\"twitter:image\" content=\"$live/og.png\"" || { bad=$((bad+1)); echo "MISSING og on ${path:-/}"; }
   ogt=$(echo "$html" | grep -oE 'property="og:title" content="[^"]*"' | head -1 | sed 's/.*content="//; s/"$//')

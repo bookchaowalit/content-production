@@ -149,6 +149,7 @@ class Box:
     color: str
     size: int
     fit: Fit | None = None
+    cut: bool = False  # a one-line label (eyebrow, CTA, footer) was shortened with an ellipsis
 
 
 @dataclass
@@ -221,15 +222,28 @@ def bg_image(href: str, x: float, y: float, w: float, h: float) -> str:
 
 def text_block(d: dict, b: dict, x: float, y: float, max_w: float, max_h: float, u: float,
                fg: str, muted: str, accent: str, title_max: float) -> tuple[str, list[Box], float]:
-    """Eyebrow, title, subtitle and CTA stacked from (x, y). Returns svg, boxes and used height."""
+    """Eyebrow, title, subtitle and CTA stacked from (x, y). Returns svg, boxes and used height.
+    When the block is taller than max_h, every size shrinks together (down to 60 %) before giving up."""
+    res = _text_block(d, b, x, y, max_w, u, fg, muted, accent, title_max, 1.0)
+    for scale in (0.92, 0.85, 0.78, 0.72, 0.66, 0.6):
+        if res[2] <= max_h:
+            break
+        res = _text_block(d, b, x, y, max_w, u, fg, muted, accent, title_max, scale)
+    return res
+
+
+def _text_block(d: dict, b: dict, x: float, y: float, max_w: float, u0: float,
+                fg: str, muted: str, accent: str, title_max: float, scale: float) -> tuple[str, list[Box], float]:
+    u = u0 * scale
     fh, fb = b["fonts"]["heading"], b["fonts"]["body"]
     parts, boxes, cy = [], [], y
     if d.get("eyebrow"):
         label = d["eyebrow"].upper() if d["eyebrow"].isascii() else d["eyebrow"]
         size = round(u * 0.024)
         s, w, hh = tag(label, x, cy, size, fb, accent, b["colors"]["on_accent"], max_w)
-        parts.append(s); boxes.append(Box("eyebrow", x, cy, w, hh, b["colors"]["on_accent"], size)); cy += hh + u * 0.022
-    title_lines = 3 if max_w / u > 0.6 else 4
+        cut = text_width(label, fb, True, size) > max_w - size * 1.4
+        parts.append(s); boxes.append(Box("eyebrow", x, cy, w, hh, b["colors"]["on_accent"], size, cut=cut)); cy += hh + u * 0.022
+    title_lines = 3 if max_w / u0 > 0.6 else 4
     f = fit(d.get("title", ""), fh, True, max_w, title_lines, round(u * title_max), round(u * 0.045))
     s, hh = text_lines(f, x, cy, fh, True, fg, lh=1.18)
     parts.append(s); boxes.append(Box("title", x, cy, max_w, hh, fg, f.size, f)); cy += hh
@@ -240,8 +254,10 @@ def text_block(d: dict, b: dict, x: float, y: float, max_w: float, max_h: float,
         parts.append(s); boxes.append(Box("subtitle", x, cy, max_w, hh, muted, f.size, f)); cy += hh
     if d.get("cta"):
         cy += u * 0.035
-        s, w, hh = pill(d["cta"], x, cy, round(u * 0.03), fb, accent, b["colors"]["on_accent"], max_w)
-        parts.append(s); boxes.append(Box("cta", x, cy, w, hh, b["colors"]["on_accent"], round(u * 0.03))); cy += hh
+        size = round(u * 0.03)
+        s, w, hh = pill(d["cta"], x, cy, size, fb, accent, b["colors"]["on_accent"], max_w)
+        cut = text_width(d["cta"], fb, True, size) > max_w - size * 2.2
+        parts.append(s); boxes.append(Box("cta", x, cy, w, hh, b["colors"]["on_accent"], size, cut=cut)); cy += hh
     return "".join(parts), boxes, cy - y
 
 
@@ -252,6 +268,7 @@ def footer(d: dict, b: dict, W: int, H: int, u: float, color: str, pad: float,
     if not label:
         return "", None
     size, family = round(u * 0.024), b["fonts"]["body"]
+    full = label
     label = clip(label, family, size, max_w or (W - pad * 2))
     w = text_width(label, family, False, size)
     left = x if x is not None else W - pad - w
@@ -259,7 +276,7 @@ def footer(d: dict, b: dict, W: int, H: int, u: float, color: str, pad: float,
     base = H - pad * 0.6
     svg = (f'<g id="txt-footer"><text x="{anchor_x:.1f}" y="{base:.1f}" font-family="{esc(family)}" '
            f'font-size="{size}" fill="{color}" text-anchor="{anchor}">{esc(label)}</text></g>')
-    return svg, Box("footer", left, base - size, w, size * 1.3, color, size)
+    return svg, Box("footer", left, base - size, w, size * 1.3, color, size, cut=label != full)
 
 
 def logo(d: dict, x: float, y: float, u: float) -> str:
