@@ -8,15 +8,32 @@ SVG/HTML, and it reads one contact sheet plus OK/WARN lines instead of opening e
 |---|---|---|
 | `art draft "prompt" -n 8` | SD-Turbo on the local NVIDIA GPU, every image + `contact.png` | free |
 | `art template poster\|split\|card --data '{..}' --size square,story,og` | brand layout with real-font measuring and Thai word wrap | free |
+| `art template quote\|stat\|list\|price\|compare\|event\|product\|device` | content layouts: quote, big number, numbered list, price tag, before/after or A vs B, event with QR, product cut-out, screenshots in phone/laptop/browser frames | free |
+| `art cutout photo.jpg [--shadow]` | remove the background (rembg, CPU) and add a soft shadow | free |
+| `art sizes` | every size preset with its platform safe zone | free |
 | `art batch spec.yaml` | jobs × sizes, `report.json` + `contact.png` | free |
 | `art check OUT_DIR` | re-print size, overflow and WCAG contrast warnings | free |
 | `art text img.png --title ..` | text overlay on an existing image | free |
 | `art final "prompt"` | ai-gateway image (`/api/ai/media/requests`), dry-run price first, `--max-usd` cap | paid |
 | `art 3d turntable\|shot\|logo` | Blender Cycles studio renders, mp4/gif, Thai 3D text via Inkscape | free |
 
-Template data keys: `title`, `subtitle`, `eyebrow`, `cta`, `image`, `logo`, `footer`. Sizes: `square`,
-`portrait`, `story`, `og`, `landscape`, `thumb`, `a4` or `WxH`. Brands are JSON files in
-`art_cli/brands/` (`--brand NAME`) or any path; missing keys fall back to `default.json`.
+Template data keys: `title`, `subtitle`, `eyebrow`, `cta`, `image`, `focus`, `logo`, `footer`; the
+content layouts add their own (`quote/author/role`, `value/label/source`, `items/numbered`,
+`price/unit/old_price/badge`, `left/right/mode`, `date/time/place/qr`, `device/screen/screen_mobile/url`).
+Write `*word*` in a title to colour it with the brand accent. `focus` is `auto` (faces, then detail),
+`center`, `top`, `bottom`, `left`, `right` or `x,y` fractions; photos are cut around it.
+
+Sizes: `square`, `portrait`, `story`, `og`, `landscape`, `thumb`, `a4`, platform presets (`reel`,
+`tiktok`, `yt-banner`, `line-richmenu`, `line-richmenu-compact`, `marketplace`, `fb-cover`, `x-header`,
+`linkedin-banner`, `linkedin-post`, `pinterest`, `email-header`) or `WxH`. Presets with a UI safe zone
+push text out of the bands the platform covers, and `check` warns when text still reaches one.
+
+A batch job with `slides: [{template, data}, ...]` is a carousel: `name-01`, `name-02`, ... per size,
+one gradient across the set, `n / total` and a swipe hint on each slide, shared `data` (logo, footer).
+
+Brands are JSON files in `art_cli/brands/` (`--brand NAME`) or any path; missing keys fall back to
+`default.json`. Thai fonts installed: Prompt, Kanit, IBM Plex Sans Thai, Noto Sans/Serif Thai,
+Sarabun, Mitr, Chakra Petch, Bai Jamjuree, Charm (script), Itim (hand-drawn).
 
 ## Install
 

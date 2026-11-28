@@ -56,7 +56,10 @@ base=https://raw.githubusercontent.com/google/fonts/main/ofl
 for p in "notosansthai/NotoSansThai%5Bwdth,wght%5D.ttf" "notoserifthai/NotoSerifThai%5Bwdth,wght%5D.ttf" \
          "notosans/NotoSans%5Bwdth,wght%5D.ttf" "ibmplexsansthai/IBMPlexSansThai-Regular.ttf" \
          "ibmplexsansthai/IBMPlexSansThai-Bold.ttf" "prompt/Prompt-Regular.ttf" "prompt/Prompt-Bold.ttf" \
-         "kanit/Kanit-Regular.ttf" "kanit/Kanit-Bold.ttf" "inter/Inter%5Bopsz,wght%5D.ttf"; do
+         "kanit/Kanit-Regular.ttf" "kanit/Kanit-Bold.ttf" "inter/Inter%5Bopsz,wght%5D.ttf" \
+         "sarabun/Sarabun-Regular.ttf" "sarabun/Sarabun-Bold.ttf" "mitr/Mitr-Regular.ttf" "mitr/Mitr-SemiBold.ttf" \
+         "chakrapetch/ChakraPetch-Regular.ttf" "chakrapetch/ChakraPetch-Bold.ttf" "baijamjuree/BaiJamjuree-Regular.ttf" \
+         "baijamjuree/BaiJamjuree-Bold.ttf" "charm/Charm-Regular.ttf" "charm/Charm-Bold.ttf" "itim/Itim-Regular.ttf"; do
   name="$(basename "$p" | sed 's/%5B/[/;s/%5D/]/')"
   [ -f "$fonts/$name" ] || curl -fsSL -o "$fonts/$name" "$base/$p" || echo "font skipped: $name"
 done

@@ -18,6 +18,9 @@ from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 
+from .imaging import image_uri
+from .platforms import sizes
+
 SIZES = {
     "square": (1080, 1080),
     "portrait": (1080, 1350),
@@ -27,6 +30,7 @@ SIZES = {
     "thumb": (1280, 720),
     "a4": (2480, 3508),
 }
+SIZES.update({k: v for k, v in sizes().items() if k not in SIZES})
 BRANDS_DIR = Path(__file__).with_name("brands")
 
 
@@ -156,6 +160,7 @@ class Box:
     size: int
     fit: Fit | None = None
     cut: bool = False  # a one-line label (eyebrow, CTA, footer) was shortened with an ellipsis
+    bg: str = ""  # solid fill behind the text (pills, tags): contrast is checked against it, not the picture
 
 
 @dataclass
@@ -176,12 +181,44 @@ def data_uri(path: str) -> str:
     return f"data:{mime};base64,{base64.b64encode(p.read_bytes()).decode()}"
 
 
-def text_lines(f: Fit, x: float, y_top: float, family: str, bold: bool, color: str, lh: float = 1.25, anchor: str = "start") -> tuple[str, float]:
+def emphasis(s: str) -> tuple[str, set[str]]:
+    """'Save *30%* today' -> ('Save 30% today', {'30%'}): text inside *...* gets the accent colour.
+    The set holds each marked phrase's space-separated chunks and, for Thai, its words, so a phrase
+    that wraps onto two lines stays coloured on both."""
+    marked = re.findall(r"\*([^*]+)\*", s)
+    words: set[str] = set()
+    for m in marked:
+        for chunk in m.split():
+            words.add(chunk)
+            words.update(t.strip() for t in tokens(chunk) if t.strip())
+    return s.replace("*", ""), words
+
+
+def _rich(line: str, words: set[str], accent: str) -> str:
+    """Wrap marked text in accent tspans: longest match first, scanning the line left to right."""
+    if not words:
+        return esc(line)
+    order = sorted(words, key=len, reverse=True)
+    out, i, plain = [], 0, ""
+    while i < len(line):
+        hit = next((w for w in order if line.startswith(w, i)), None)
+        if hit:
+            out.append(esc(plain)); plain = ""
+            out.append(f'<tspan fill="{accent}">{esc(hit)}</tspan>')
+            i += len(hit)
+        else:
+            plain += line[i]; i += 1
+    out.append(esc(plain))
+    return "".join(out)
+
+
+def text_lines(f: Fit, x: float, y_top: float, family: str, bold: bool, color: str, lh: float = 1.25, anchor: str = "start",
+               emph: set[str] | None = None, accent: str = "") -> tuple[str, float]:
     out = []
     y = y_top + f.size * 0.95
     for line in f.lines:
         out.append(f'<text x="{x:.1f}" y="{y:.1f}" font-family="{esc(family)}" font-size="{f.size}" '
-                   f'font-weight="{700 if bold else 400}" fill="{color}" text-anchor="{anchor}">{esc(line)}</text>')
+                   f'font-weight="{700 if bold else 400}" fill="{color}" text-anchor="{anchor}">{_rich(line, emph or set(), accent)}</text>')
         y += f.size * lh
     return "".join(out), f.size * lh * len(f.lines)
 
@@ -250,9 +287,13 @@ def _text_block(d: dict, b: dict, x: float, y: float, max_w: float, u0: float,
         cut = text_width(label, fb, True, size) > max_w - size * 1.4
         parts.append(s); boxes.append(Box("eyebrow", x, cy, w, hh, b["colors"]["on_accent"], size, cut=cut)); cy += hh + u * 0.022
     title_lines = 3 if max_w / u0 > 0.6 else 4
-    f = fit(d.get("title", ""), fh, True, max_w, title_lines, round(u * title_max), round(u * 0.045))
-    s, hh = text_lines(f, x, cy, fh, True, fg, lh=1.18)
-    parts.append(s); boxes.append(Box("title", x, cy, max_w, hh, fg, f.size, f)); cy += hh
+    title, words = emphasis(d.get("title", ""))
+    f = fit(title, fh, True, max_w, title_lines, round(u * title_max), round(u * 0.045))
+    s, hh = text_lines(f, x, cy, fh, True, fg, lh=1.18, emph=words, accent=accent)
+    parts.append(s); boxes.append(Box("title", x, cy, max_w, hh, fg, f.size, f))
+    if words:  # the accent-coloured words must read on the background too
+        boxes.append(Box("title-accent", x, cy, max_w, hh, accent, f.size))
+    cy += hh
     if d.get("subtitle"):
         cy += u * 0.018
         f = fit(d["subtitle"], fb, False, max_w, 3, round(u * 0.036), round(u * 0.024))
@@ -269,20 +310,47 @@ def _text_block(d: dict, b: dict, x: float, y: float, max_w: float, u0: float,
 
 def footer(d: dict, b: dict, W: int, H: int, u: float, color: str, pad: float,
            x: float | None = None, max_w: float | None = None) -> tuple[str, Box | None]:
-    """Small line at the bottom: right-aligned at W - pad, or left-aligned from x."""
+    """Small line at the bottom: right-aligned at W - pad, or left-aligned from x (above any UI safe zone)."""
     label = d.get("footer", b.get("footer", ""))
     if not label:
         return "", None
+    _, ir, ib, il = d.get("_inset", (0, 0, 0, 0))
     size, family = round(u * 0.024), b["fonts"]["body"]
     full = label
-    label = clip(label, family, size, max_w or (W - pad * 2))
+    label = clip(label, family, size, max_w or (W - pad * 2 - ir - il))
     w = text_width(label, family, False, size)
-    left = x if x is not None else W - pad - w
-    anchor_x, anchor = (x, "start") if x is not None else (W - pad, "end")
-    base = H - pad * 0.6
+    left = x if x is not None else W - pad - ir - w
+    anchor_x, anchor = (x, "start") if x is not None else (W - pad - ir, "end")
+    base = H - ib - pad * 0.6
     svg = (f'<g id="txt-footer"><text x="{anchor_x:.1f}" y="{base:.1f}" font-family="{esc(family)}" '
            f'font-size="{size}" fill="{color}" text-anchor="{anchor}">{esc(label)}</text></g>')
     return svg, Box("footer", left, base - size, w, size * 1.3, color, size, cut=label != full)
+
+
+def gradient(d: dict, c: dict, W: int, H: int) -> str:
+    """Brand gradient. In a carousel one gradient runs across every slide, so the set reads as one strip."""
+    slide = d.get("_slide")
+    if slide:
+        i, n = slide
+        return (f'<linearGradient id="bgg" gradientUnits="userSpaceOnUse" x1="{-i * W}" y1="0" x2="{(n - i) * W}" y2="{H}">'
+                f'<stop offset="0" stop-color="{c["bg"]}"/><stop offset="1" stop-color="{c["bg2"]}"/></linearGradient>')
+    return (f'<linearGradient id="bgg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["bg"]}"/>'
+            f'<stop offset="1" stop-color="{c["bg2"]}"/></linearGradient>')
+
+
+def page_mark(d: dict, b: dict, H: int, u: float, color: str, pad: float, x: float) -> tuple[str, Box | None]:
+    """Carousel slides: "2 / 5  ปัดดูต่อ →" at the bottom-left (the last slide drops the hint)."""
+    slide = d.get("_slide")
+    if not slide:
+        return "", None
+    i, n = slide
+    ib = d.get("_inset", (0, 0, 0, 0))[2]
+    size, family = round(u * 0.026), b["fonts"]["body"]
+    base = H - ib - pad * 0.6
+    label = f"{i + 1} / {n}" + ("   ปัดดูต่อ →" if i + 1 < n else "")
+    svg = (f'<g id="txt-page"><text x="{x:.1f}" y="{base:.1f}" font-family="{esc(family)}" font-size="{size}" '
+           f'font-weight="700" fill="{color}">{esc(label)}</text></g>')
+    return svg, Box("page", x, base - size, text_width(label, family, True, size), size * 1.3, color, size)
 
 
 def logo(d: dict, x: float, y: float, u: float) -> str:
@@ -292,31 +360,38 @@ def logo(d: dict, x: float, y: float, u: float) -> str:
     return f'<image x="{x:.1f}" y="{y:.1f}" width="{s:.1f}" height="{s:.1f}" preserveAspectRatio="xMinYMin meet" xlink:href="{data_uri(d["logo"])}"/>'
 
 
+def edges(d: dict, pad: float) -> tuple[float, float, float, float]:
+    """Margins (top, right, bottom, left): the layout padding plus the platform's UI safe zone."""
+    t, r, b, left = d.get("_inset", (0, 0, 0, 0))
+    return pad + t, pad + r, pad + b, pad + left
+
+
 # ------------------------------------------------------------------ layouts
 def poster(d: dict, b: dict, W: int, H: int) -> Layout:
     """Full-bleed image (or brand gradient), dark scrim, text bottom-left."""
     c, u = b["colors"], min(W, H)
     pad = u * 0.07
-    defs = (f'<linearGradient id="bgg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["bg"]}"/>'
-            f'<stop offset="1" stop-color="{c["bg2"]}"/></linearGradient>'
-            f'<linearGradient id="scrim" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0.82"/>'
-            f'<stop offset="0.7" stop-color="#000" stop-opacity="0.6"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>')
+    defs = (gradient(d, c, W, H) +
+            '<linearGradient id="scrim" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0.82"/>'
+            '<stop offset="0.7" stop-color="#000" stop-opacity="0.6"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>')
     parts = [header(W, H, defs), f'<rect width="{W}" height="{H}" fill="url(#bgg)"/>']
     if d.get("image"):
-        parts.append(bg_image(data_uri(d["image"]), 0, 0, W, H))
-    max_w = (W - 2 * pad) if W <= H * 1.2 else W * 0.62
-    txt, boxes, used = text_block(d, b, pad, 0, max_w, H, u, c["fg"], c["muted"], c["accent"], 0.105 if W <= H * 1.2 else 0.095)
-    y0 = H - pad - used - (u * 0.04 if d.get("footer", b.get("footer")) else 0)
+        parts.append(bg_image(image_uri(d, W, H), 0, 0, W, H))
+    et, er, eb, el = edges(d, pad)
+    max_w = (W - el - er) if W <= H * 1.2 else min(W * 0.62, W - el - er)
+    txt, boxes, used = text_block(d, b, el, 0, max_w, H - et - eb, u, c["fg"], c["muted"], c["accent"], 0.105 if W <= H * 1.2 else 0.095)
+    y0 = H - eb - used - (u * 0.04 if d.get("footer", b.get("footer")) else 0)
     sh = min(H, H - y0 + pad + H * 0.18)
     if d.get("image"):
         parts.append(f'<rect x="0" y="{H - sh:.1f}" width="{W}" height="{sh:.1f}" fill="url(#scrim)"/>')
     for bx in boxes:
         bx.y += y0
-    parts.append(logo(d, pad, pad, u))
+    parts.append(logo(d, el, et, u))
     parts.append(f'<g id="txt" transform="translate(0 {y0:.1f})">{txt}</g>')
     fsvg, fbox = footer(d, b, W, H, u, c["muted"], pad)
-    parts.append(fsvg)
-    boxes += [fbox] if fbox else []
+    psvg, pbox = page_mark(d, b, H, u, c["muted"], pad, edges(d, pad)[3])
+    parts += [fsvg, psvg]
+    boxes += [x for x in (fbox, pbox) if x]
     parts.append("</svg>")
     return Layout("".join(parts), boxes)
 
@@ -327,14 +402,16 @@ def split(d: dict, b: dict, W: int, H: int) -> Layout:
     landscape = W > H * 1.1
     pad = u * 0.075
     parts = [header(W, H), f'<rect width="{W}" height="{H}" fill="{c["panel"]}"/>']
+    it, ir, ib, il = d.get("_inset", (0, 0, 0, 0))
     if landscape:
         iw = W * 0.48
-        img_box, tx, ty, tw, th = (W - iw, 0, iw, H), pad, pad, W - iw - pad * 2, H - pad * 2
+        img_box, tx, ty, tw, th = (W - iw, 0, iw, H), pad + il, pad + it, W - iw - pad * 2 - il, H - pad * 2 - it - ib
     else:
         ih = H * 0.52
-        img_box, tx, ty, tw, th = (0, 0, W, ih), pad, ih + pad * 0.8, W - pad * 2, H - ih - pad * 1.6
+        img_box, tx, ty, tw, th = (0, 0, W, ih), pad + il, max(ih + pad * 0.8, it + pad), W - pad * 2 - il - ir, 0.0
+        th = H - ib - pad * 0.8 - ty
     if d.get("image"):
-        parts.append(bg_image(data_uri(d["image"]), *img_box))
+        parts.append(bg_image(image_uri(d, img_box[2], img_box[3]), *img_box))
     else:
         parts.append(f'<rect x="{img_box[0]}" y="{img_box[1]}" width="{img_box[2]}" height="{img_box[3]}" fill="{c["bg"]}"/>')
     if d.get("footer", b.get("footer")):
@@ -352,9 +429,11 @@ def split(d: dict, b: dict, W: int, H: int) -> Layout:
         bx.y += y0
     parts.append(f'<g id="txt" transform="translate(0 {y0:.1f})">{txt}</g>')
     # on the panel, never over the photo
-    fsvg, fbox = footer(d, b, W, H, u, c["ink_muted"], pad, x=tx if landscape else None, max_w=tw)
-    parts.append(fsvg)
-    boxes += [fbox] if fbox else []
+    psvg, pbox = page_mark(d, b, H, u, c["ink_muted"], pad, tx)
+    shift = pbox.w + u * 0.04 if pbox and landscape else 0  # landscape footer is left-aligned: put it after the page mark
+    fsvg, fbox = footer(d, b, W, H, u, c["ink_muted"], pad, x=tx + shift if landscape else None, max_w=tw - shift)
+    parts += [fsvg, psvg]
+    boxes += [x for x in (fbox, pbox) if x]
     parts.append("</svg>")
     return Layout("".join(parts), boxes, warnings=warns)
 
@@ -363,22 +442,24 @@ def card(d: dict, b: dict, W: int, H: int) -> Layout:
     """No photo: brand gradient, accent bar, big centred-left text. Quotes, announcements, stats."""
     c, u = b["colors"], min(W, H)
     pad = u * 0.09
-    defs = (f'<linearGradient id="bgg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["bg"]}"/>'
-            f'<stop offset="1" stop-color="{c["bg2"]}"/></linearGradient>')
+    defs = gradient(d, c, W, H)
     parts = [header(W, H, defs), f'<rect width="{W}" height="{H}" fill="url(#bgg)"/>',
              f'<circle cx="{W * 0.92:.1f}" cy="{H * 0.1:.1f}" r="{u * 0.32:.1f}" fill="{c["accent"]}" opacity="0.12"/>',
-             f'<rect x="{pad:.1f}" y="{pad:.1f}" width="{u * 0.012:.1f}" height="{u * 0.12:.1f}" fill="{c["accent"]}"/>']
-    tw = W - pad * 2 if W <= H * 1.2 else W * 0.7
-    txt, boxes, used = text_block(d, b, pad, 0, tw, H - pad * 2, u, c["fg"], c["muted"], c["accent"], 0.12)
-    warns = [f"text block {used:.0f}px is taller than the card {H - pad * 2:.0f}px (shorten the copy)"] if used > H - pad * 2 else []
-    y0 = max(pad * 1.6, (H - used) / 2)
+             f'<rect x="{edges(d, pad)[3]:.1f}" y="{edges(d, pad)[0]:.1f}" width="{u * 0.012:.1f}" height="{u * 0.12:.1f}" fill="{c["accent"]}"/>']
+    et, er, eb, el = edges(d, pad)
+    room = H - et - eb - (u * 0.05 if d.get("footer", b.get("footer")) else 0)
+    tw = W - el - er if W <= H * 1.2 else min(W * 0.7, W - el - er)
+    txt, boxes, used = text_block(d, b, el, 0, tw, room, u, c["fg"], c["muted"], c["accent"], 0.12)
+    warns = [f"text block {used:.0f}px is taller than the card {room:.0f}px (shorten the copy)"] if used > room else []
+    y0 = max(et + pad * 0.6, et + (room - used) / 2)
     for bx in boxes:
         bx.y += y0
-    parts.append(logo(d, W - pad - u * 0.09, pad, u) if d.get("logo") else "")
+    parts.append(logo(d, W - er - u * 0.09, et, u) if d.get("logo") else "")
     parts.append(f'<g id="txt" transform="translate(0 {y0:.1f})">{txt}</g>')
     fsvg, fbox = footer(d, b, W, H, u, c["muted"], pad)
-    parts.append(fsvg)
-    boxes += [fbox] if fbox else []
+    psvg, pbox = page_mark(d, b, H, u, c["muted"], pad, edges(d, pad)[3])
+    parts += [fsvg, psvg]
+    boxes += [x for x in (fbox, pbox) if x]
     parts.append("</svg>")
     return Layout("".join(parts), boxes, warnings=warns)
 

@@ -334,20 +334,25 @@ def render_job(job: dict, brand_name: str | None, out: Path, base: Path, taken: 
 
     from . import templates as T
 
+    if job.get("slides"):
+        return render_carousel(job, brand_name, out, base, taken)
     brand = T.load_brand(job.get("brand", brand_name))
-    data = dict(job.get("data", {}))
-    for k in ("image", "logo"):
-        if data.get(k) and not Path(data[k]).expanduser().is_absolute():
-            data[k] = str((base / data[k]).resolve())
-    tpl = T.TEMPLATES.get(job.get("template", "poster"))
+    data = _resolve_paths(dict(job.get("data", {})), base)
+    tpl = all_templates().get(job.get("template", "poster"))
     if not tpl:
-        sys.exit(f"unknown template {job.get('template')}; use {', '.join(T.TEMPLATES)}")
+        sys.exit(f"unknown template {job.get('template')}; use {', '.join(all_templates())}")
+    _require(job.get("template", "poster"), data)
     name = _safe_name(job.get("name") or re.sub(r"[^a-z0-9]+", "-", data.get("title", "art").lower())[:30])
     taken = set() if taken is None else taken
     results = []
     for size in job.get("sizes", ["square"]):
         label, W, H = T.parse_size(size)
-        lay = tpl(data, brand, W, H)
+        from .platforms import bands, insets
+
+        d2 = {**data, "_inset": insets(label, W, H)}
+        if "_slide" in d2:
+            d2["_slide"] = tuple(d2["_slide"])
+        lay = tpl(d2, brand, W, H)
         stem_name, n = f"{name}-{_safe_name(label)}", 2
         while stem_name in taken:  # two jobs or sizes with one name must not overwrite each other
             stem_name, n = f"{name}-{_safe_name(label)}-{n}", n + 1
@@ -361,6 +366,7 @@ def render_job(job: dict, brand_name: str | None, out: Path, base: Path, taken: 
             bg_svg.write_text(T.strip_text(lay.svg), encoding="utf-8")
             _resvg(bg_svg, bg_png)
             warn = list(lay.warnings) + check_boxes(lay.boxes, Image.open(bg_png).convert("RGB"), brand, W, H)
+            warn += check_bands(lay.boxes, bands(label, W, H), label)
         finally:
             for f in (bg_svg, bg_png) + (() if job.get("keep_svg") else (svg,)):
                 f.unlink(missing_ok=True)
@@ -374,6 +380,65 @@ def render_job(job: dict, brand_name: str | None, out: Path, base: Path, taken: 
     return results
 
 
+PATH_KEYS = ("image", "logo", "screen", "screen_mobile")
+NEEDS = {"product": ("image",), "device": ("screen",), "compare": ("left", "right")}
+
+
+def all_templates() -> dict:
+    from . import layouts
+    from . import templates as T
+
+    return {**T.TEMPLATES, **layouts.LAYOUTS}
+
+
+def _resolve_paths(data: dict, base: Path) -> dict:
+    """Picture paths in data are relative to the spec file (also inside compare's left/right)."""
+    for k in PATH_KEYS:
+        if data.get(k) and not Path(data[k]).expanduser().is_absolute():
+            data[k] = str((base / data[k]).resolve())
+    for side in ("left", "right"):
+        if isinstance(data.get(side), dict):
+            data[side] = _resolve_paths(dict(data[side]), base)
+    return data
+
+
+def _require(template: str, data: dict) -> None:
+    missing = [k for k in NEEDS.get(template, ()) if not data.get(k)]
+    if template == "device" and data.get("device", "phone") == "phone" and data.get("screen_mobile"):
+        missing = []
+    if missing:
+        sys.exit(f"template {template} needs {', '.join(missing)} in data")
+
+
+def render_carousel(job: dict, brand_name: str | None, out: Path, base: Path, taken: set[str] | None) -> list[dict]:
+    """slides: [{template, data}, ...] -> name-01, name-02 ... per size. Job-level data (logo, footer) is
+    shared, one gradient runs across the set, and each slide shows "n / total" plus a swipe hint."""
+    slides = job["slides"]
+    n = len(slides)
+    if not 2 <= n <= 20:
+        sys.exit("a carousel needs 2-20 slides")
+    shared = dict(job.get("data", {}))
+    results = []
+    for i, slide in enumerate(slides):
+        sub = {k: v for k, v in job.items() if k not in ("slides", "data", "name")}
+        sub["template"] = slide.get("template", "card")
+        sub["data"] = {**shared, **slide.get("data", {}), "_slide": [i, n]}
+        sub["name"] = f"{job.get('name', 'carousel')}-{i + 1:02d}"
+        results += render_job(sub, brand_name, out, base, taken)
+    return results
+
+
+def check_bands(boxes, zones, label: str) -> list[str]:
+    """Text that reaches into a band the platform covers with its own UI."""
+    warn = []
+    for bx in boxes:
+        for x, y, w, h in zones:
+            if bx.x < x + w and bx.x + bx.w > x and bx.y < y + h and bx.y + bx.h > y:
+                warn.append(f"{bx.role}: inside the {label} UI safe zone (moves under the platform's buttons or captions)")
+                break
+    return warn
+
+
 def check_boxes(boxes, bg, brand, W, H) -> list[str]:
     warn = []
     for bx in boxes:
@@ -385,7 +450,9 @@ def check_boxes(boxes, bg, brand, W, H) -> list[str]:
             warn.append(f"{bx.role}: font shrunk to minimum {bx.size}px")
         if bx.y + bx.h > H + 1 or bx.y < -1 or bx.x < -1 or bx.x + bx.w > W + 1:
             warn.append(f"{bx.role}: outside the canvas")
-        if bx.role in ("cta", "eyebrow"):
+        if bx.bg:
+            ratio = _contrast(_hex(bx.color), _hex(bx.bg))
+        elif bx.role in ("cta", "eyebrow"):
             ratio = _contrast(_hex(brand["colors"]["on_accent"]), _hex(brand["colors"]["accent"]))
         else:
             x0, y0 = max(0, int(bx.x)), max(0, int(bx.y))
@@ -403,27 +470,62 @@ def check_boxes(boxes, bg, brand, W, H) -> list[str]:
     return warn
 
 
-def _report(results: list[dict], out: Path) -> None:
+def contact_grid(pngs: list[Path], dest: Path, row_h: int = 360, max_w: int = 2400) -> None:
+    """Thumbnails in rows no wider than max_w, so a big batch stays readable on one sheet."""
     from PIL import Image
 
+    gap = 12
+    ims = [Image.open(p).convert("RGB") for p in pngs]
+    ims = [im.resize((max(1, im.width * row_h // im.height), row_h)) for im in ims]
+    rows, cur, w = [], [], gap
+    for im in ims:
+        if cur and w + im.width + gap > max_w:
+            rows.append(cur); cur, w = [], gap
+        cur.append(im); w += im.width + gap
+    rows.append(cur)
+    width = max(gap + sum(im.width + gap for im in r) for r in rows)
+    sheet = Image.new("RGB", (width, gap + len(rows) * (row_h + gap)), "#e5e7eb")
+    for ri, r in enumerate(rows):
+        x = gap
+        for im in r:
+            sheet.paste(im, (x, gap + ri * (row_h + gap))); x += im.width + gap
+    sheet.save(dest)
+
+
+def _report(results: list[dict], out: Path) -> None:
     (out / "report.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
     pngs = [Path(r["file"]) for r in results]
     if len(pngs) > 1:
-        sheet_h = 360
-        ims = [Image.open(p).convert("RGB") for p in pngs]
-        ims = [im.resize((max(1, im.width * sheet_h // im.height), sheet_h)) for im in ims]
-        total = sum(im.width for im in ims) + 12 * (len(ims) + 1)
-        sheet = Image.new("RGB", (total, sheet_h + 24), "#e5e7eb")
-        x = 12
-        for im in ims:
-            sheet.paste(im, (x, 12)); x += im.width + 12
-        sheet.save(out / "contact.png")
+        contact_grid(pngs, out / "contact.png")
     bad = 0
     for r in results:
         flag = "OK " if not r["warnings"] else "WARN"
         bad += bool(r["warnings"])
         print(f"{flag} {Path(r['file']).name} {r['size']} {r['kb']}KB" + ("".join(f"\n     - {w}" for w in r["warnings"])))
     print(f"{len(results)} file(s), {bad} with warnings -> {out}" + (" (contact.png)" if len(pngs) > 1 else ""))
+
+
+def cmd_cutout(a: argparse.Namespace) -> None:
+    from .imaging import cutout, with_shadow
+
+    src = Path(a.image)
+    im = cutout(str(src))
+    if a.shadow:
+        im = with_shadow(im)
+    dst = Path(a.out) if a.out else src.with_name(f"{src.stem}-cutout.png")
+    im.save(dst)
+    print(f"-> {dst} {im.size[0]}x{im.size[1]}")
+
+
+def cmd_sizes(a: argparse.Namespace) -> None:
+    from . import templates as T
+    from .platforms import PLATFORMS
+
+    for k, (w, h) in T.SIZES.items():
+        p = PLATFORMS.get(k)
+        zone = f"  safe zone t/r/b/l {p[2]}" if p and p[2] else ""
+        note = f"  {p[3]}" if p else ""
+        print(f"{k:<22} {w}x{h}{zone}{note}")
 
 
 def cmd_template(a: argparse.Namespace) -> None:
@@ -650,7 +752,8 @@ def main() -> None:
     t.set_defaults(fn=cmd_text)
 
     tp = sub.add_parser("template", help="brand layout from JSON data (no model needed)")
-    tp.add_argument("template", choices=["poster", "split", "card"])
+    tp.add_argument("template", choices=["poster", "split", "card", "quote", "stat", "list", "price", "compare", "event",
+                                         "product", "device"])
     tp.add_argument("--data", required=True, help="JSON string or file: title, subtitle, eyebrow, cta, image, logo, footer")
     tp.add_argument("--size", default="square", help="comma list: square,portrait,story,og,landscape,thumb,a4 or WxH")
     tp.add_argument("--brand", help="brand name in brands/ or a JSON path")
@@ -663,6 +766,15 @@ def main() -> None:
     bp.add_argument("spec")
     bp.add_argument("-o", "--out")
     bp.set_defaults(fn=cmd_batch)
+
+    cu = sub.add_parser("cutout", help="remove a photo's background (rembg, CPU), optional soft shadow")
+    cu.add_argument("image")
+    cu.add_argument("--shadow", action="store_true")
+    cu.add_argument("-o", "--out", help="output PNG (default <name>-cutout.png next to the image)")
+    cu.set_defaults(fn=cmd_cutout)
+
+    sz = sub.add_parser("sizes", help="list size presets with their platform safe zones")
+    sz.set_defaults(fn=cmd_sizes)
 
     cp = sub.add_parser("check", help="re-check rendered files or an output folder (report.json)")
     cp.add_argument("files", nargs="+")
