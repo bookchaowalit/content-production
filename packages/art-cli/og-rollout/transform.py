@@ -31,9 +31,11 @@ lib = wt / "lib/social-card.ts"
 if lib.exists() or "SOCIAL_CARD" in t:
     fail("social card already present")
 
-base = re.search(r"metadataBase: new URL\(([^()]+)\)", t)
+# only an unconditional `metadataBase: new URL(<expr>),` property line: a conditional one
+# (`...(url ? { metadataBase: new URL(url) } : {})`) means the origin may be unset at build time
+base = re.search(r"^\s*metadataBase: new URL\((\"[^\"]*\"|'[^']*'|[\w.]+)\),\s*$", t, re.MULTILINE)
 if not base:
-    fail("no metadataBase: new URL(...) in app/layout.tsx")
+    fail("no unconditional `metadataBase: new URL(...)` line in app/layout.tsx")
 origin = base.group(1).strip()
 
 

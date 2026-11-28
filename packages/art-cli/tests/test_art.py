@@ -211,3 +211,16 @@ def test_split_places_logo_on_the_panel_above_the_text(tmp_path, size):
         assert x + s <= W * 0.52  # landscape: on the text panel, left of the photo
     else:
         assert y >= H * 0.52  # portrait: below the photo
+
+
+def test_default_out_dirs_never_collide(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    a, b = cli.out_dir(None, "คาเฟ่"), cli.out_dir(None, "ร้านกาแฟ")  # both Thai-only: same slug, same second
+    assert a != b and a.is_dir() and b.is_dir()
+
+
+def test_split_keeps_text_clear_of_the_footer():
+    lay = T.split({"title": "คำ " * 12, "subtitle": "ยาว " * 20, "cta": "จองเลยวันนี้", "footer": "example.com",
+                   "image": None}, T.load_brand("agency"), 1080, 1080)
+    foot = next(bx for bx in lay.boxes if bx.role == "footer")
+    assert all(bx.y + bx.h <= foot.y for bx in lay.boxes if bx.role != "footer")

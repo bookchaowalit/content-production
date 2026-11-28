@@ -44,7 +44,14 @@ def out_dir(arg: str | None, prompt: str) -> Path:
         p = Path(arg)
     else:
         slug = re.sub(r"[^a-z0-9]+", "-", prompt.lower())[:40].strip("-") or "art"
-        p = Path("art-out") / f"{dt.datetime.now():%Y%m%d-%H%M%S}-{slug}"
+        base = Path("art-out") / f"{dt.datetime.now():%Y%m%d-%H%M%S}-{slug}"
+        for i in range(1, 1000):  # two runs in the same second (or two Thai-only prompts) get their own folder
+            p = base if i == 1 else base.with_name(f"{base.name}-{i}")
+            try:
+                p.mkdir(parents=True)
+                return p
+            except FileExistsError:
+                continue
     p.mkdir(parents=True, exist_ok=True)
     return p
 

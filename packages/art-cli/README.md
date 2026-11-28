@@ -57,3 +57,10 @@ uv pip install -e ".[dev]" && python -m pytest
   elevation, plus a margin, not from a full perspective projection of every vertex. Very deep or
   very tall models at steep angles can come out a little loose or tight; pass `--lens` or use
   `--frames 2` to preview first.
+- `art final` sends no idempotency key: if the connection drops after the gateway queued a paid job but
+  before the CLI read its id, a retry creates a second paid job. The subject's monthly cap bounds the
+  loss; check the gateway's media request list before retrying. Needs gateway support for
+  `Idempotency-Key` first.
+- `art 3d` on a `.blend` whose visible mesh has a parent that is hidden from render (or sits in a hidden
+  collection): the parent is not linked, so the mesh is not attached to the turntable pivot and is not
+  normalised. Unparent it in the file or make the parent visible.

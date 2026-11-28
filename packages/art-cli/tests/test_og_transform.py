@@ -106,3 +106,19 @@ def test_trailing_comma_in_open_graph_gets_no_second_comma(tmp_path: pathlib.Pat
     out = (tmp_path / "app/layout.tsx").read_text()
     assert ",," not in out.replace(" ", "")
     assert 'siteName: "Demo", ...SOCIAL_CARD.openGraph }' in out
+
+
+def test_refuses_a_conditional_metadata_base(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace(
+        '  metadataBase: new URL("https://demo.example.com"),\n',
+        "  ...(site.publicUrl ? { metadataBase: new URL(site.publicUrl) } : {}),\n",
+    )
+    res = run(tmp_path, layout)
+    assert res.returncode == 2 and "unconditional" in res.stdout
+    assert not (tmp_path / "lib/social-card.ts").exists()
+
+
+def test_accepts_a_constant_metadata_base(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace('new URL("https://demo.example.com")', "new URL(SITE_URL)")
+    assert run(tmp_path, layout).returncode == 0
+    assert "socialCard(SITE_URL)" in (tmp_path / "app/layout.tsx").read_text()

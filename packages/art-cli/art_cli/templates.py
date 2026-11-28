@@ -75,9 +75,15 @@ def _font(family: str, bold: bool, size: int):
     if not path:
         return ImageFont.load_default(size)
     f = ImageFont.truetype(path, size)
-    if "[" in path:  # variable font: pick the weight axis
-        with contextlib.suppress(OSError, ValueError):  # a font without a weight axis keeps its default
-            f.set_variation_by_axes([700 if bold else 400] + [100] * (len(f.get_variation_axes()) - 1))
+    if "[" in path:  # variable font: set the axis NAMED weight; every other axis keeps its default
+        with contextlib.suppress(OSError, ValueError):  # a font without variation data keeps its default
+            values = []
+            for ax in f.get_variation_axes():
+                name = ax.get("name", b"")
+                name = name.decode(errors="ignore") if isinstance(name, bytes) else str(name)
+                want = (700 if bold else 400) if "weight" in name.lower() else ax["default"]
+                values.append(min(max(want, ax["minimum"]), ax["maximum"]))
+            f.set_variation_by_axes(values)
     return f
 
 
@@ -331,6 +337,8 @@ def split(d: dict, b: dict, W: int, H: int) -> Layout:
         parts.append(bg_image(data_uri(d["image"]), *img_box))
     else:
         parts.append(f'<rect x="{img_box[0]}" y="{img_box[1]}" width="{img_box[2]}" height="{img_box[3]}" fill="{c["bg"]}"/>')
+    if d.get("footer", b.get("footer")):
+        th -= u * 0.024 * 1.3 + u * 0.03  # keep the footer line (bottom of the panel) clear of the text
     if d.get("logo"):
         # logo heads the text panel (on the panel colour, never over the photo); text moves down below it
         parts.append(logo(d, tx, ty, u))

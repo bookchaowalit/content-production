@@ -8,7 +8,7 @@ wt_belongs || { echo "FAIL no worktree $wt (run prep.sh)"; exit 1; }
 cd "$wt" || exit 1
 git add -- "$@" || exit 1
 # the index must hold only the requested paths, and no other tracked file may be modified
-allowed=$(git ls-files --full-name -- "$@" | sort -u)
+allowed=$(git diff --cached --name-only -- "$@" | sort -u)  # includes deletions of named paths
 staged=$(git diff --cached --name-only | sort -u)
 stray=$(comm -23 <(printf '%s\n' "$staged") <(printf '%s\n' "$allowed") | grep -v '^$')
 [ -z "$stray" ] || { echo "FAIL staged paths you did not name: $stray"; exit 1; }

@@ -6,7 +6,8 @@ wt=~/bookchaowalit-empire/worktrees/$owner-$repo-og
 branch=feat/og-image
 wt_belongs() {
   [ -d "$wt" ] || return 1
-  local a b; a=$(cd "$(git -C "$clone" rev-parse --git-common-dir)" && pwd -P); b=$(cd "$(git -C "$wt" rev-parse --git-common-dir)" && pwd -P)
+  local a b  # absolute: a plain clone answers ".git", relative to the clone, not to the caller's folder
+  a=$(git -C "$clone" rev-parse --path-format=absolute --git-common-dir); b=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)
   [ "$a" = "$b" ] || { echo "FAIL $wt belongs to another clone ($b)"; exit 1; }
   [ "$(git -C "$wt" branch --show-current)" = "$branch" ] || { echo "FAIL $wt is not on $branch"; exit 1; }
 }
