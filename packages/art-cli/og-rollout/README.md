@@ -6,7 +6,7 @@ per run. The card itself comes from `art batch spec.yaml` (template `card`, size
 | Script | What it does |
 |---|---|
 | `claims.sh <repo> [spec.yaml]` | Lists absolute data claims ("nothing leaves the browser", SpeechRecognition use). Check each one against the code before it goes on a card. |
-| `prep.sh <clone> <live-url> <png> [alt]` | Adds worktree `~/bookchaowalit-empire/worktrees/<repo>-og` on branch `feat/og-image` and copies the card. With `alt`, also runs `transform.py`. |
+| `prep.sh <clone> <live-url> <png> [alt]` | Adds worktree `~/bookchaowalit-empire/worktrees/<owner>-<repo>-og` on branch `feat/og-image` (checked to belong to that clone; see `wt.sh`) and copies the card. With `alt`, also runs `transform.py`. |
 | `transform.py <worktree> "<alt>"` | Writes `lib/social-card.ts`, spreads the card into the root `openGraph` and `twitter`, and writes `tests/og.test.ts`. Exits 2 with `MANUAL:` when the layout is not one it can edit safely. |
 | `check.sh <worktree> <live-url> <port>` | Runs test, lint, typecheck and build, starts the site, then checks every sitemap and static page for `og:image`, `twitter:card`, `twitter:image` and an X title equal to `og:title`. |
 | `ship.sh <clone> <path>...` | Commits only the given paths, fast-forwards `main`, pushes, removes the worktree and queues the repository on the local deploy-when-quota cron when that is installed. |
