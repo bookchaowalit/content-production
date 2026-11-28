@@ -18,7 +18,8 @@ smf=$(mktemp); smc=$(curl -s -o "$smf" -w '%{http_code}' localhost:$port/sitemap
 case $smc in 200|404) ;; *) echo "FAIL sitemap.xml answered $smc"; kill -- -$pid 2>/dev/null; exit 1;; esac
 urls=$([ "$smc" = 200 ] && cat "$smf" | grep -oE '<loc>[^<]+' | sed 's/<loc>//')
 appdir=app; [ -d src/app ] && appdir=src/app
-static=$(find $appdir -name 'page.tsx' -o -name 'page.ts' -o -name 'page.mdx' | grep -v '\[' | sed -E "s#^$appdir##; s#/page\.(tsx|ts|mdx)\$##; s#/\([^)]*\)##g" | sed "s#^#$live#")
+# private folders (_x) and parallel-route slots (@x) are not URLs
+static=$(find $appdir -name 'page.tsx' -o -name 'page.ts' -o -name 'page.mdx' | grep -v '\[' | grep -vE '/[_@][^/]*/' | sed -E "s#^$appdir##; s#/page\.(tsx|ts|mdx)\$##; s#/\([^)]*\)##g" | sed "s#^#$live#")
 urls=$(printf '%s\n' $urls $live/ $static | sed -E 's#/$##' | sort -u)
 bad=0; n=0
 for u in $urls; do

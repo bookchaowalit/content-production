@@ -116,3 +116,23 @@ def test_carousel_names_slides_and_marks_pages(tmp_path):
 def test_missing_required_data_is_refused():
     with pytest.raises(SystemExit):
         cli._require("device", {"title": "x"})
+
+
+def test_yaml_numbers_dates_and_times_stay_text(tmp_path):
+    spec = cli._yaml_strings("jobs:\n  - data: {value: 87, date: 2026-12-13, time: 10:00, numbered: true}\n")
+    assert spec["jobs"][0]["data"] == {"value": "87", "date": "2026-12-13", "time": "10:00", "numbered": True}
+    assert cli._text_values({"price": 299, "_slide": [0, 2]}) == {"price": "299", "_slide": [0, 2]}
+
+
+def test_contrast_sees_thin_stripes():
+    bg = Image.new("RGB", (400, 100), (0, 0, 0))
+    draw = ImageDraw.Draw(bg)
+    for x in range(0, 400, 8):
+        draw.rectangle((x, 0, x + 3, 100), fill=(255, 255, 255))
+    warn = cli.check_boxes([T.Box("title", 0, 0, 400, 100, "#ffffff", 40)], bg, BRAND, 400, 100)
+    assert any("contrast" in w for w in warn)
+
+
+def test_list_warns_when_items_are_dropped():
+    lay = layouts.bullets({"title": "x", "items": [str(i) for i in range(10)]}, BRAND, 1080, 1080)
+    assert any("8 of 10" in w for w in lay.warnings)

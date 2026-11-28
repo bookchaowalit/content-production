@@ -388,8 +388,9 @@ def poster(d: dict, b: dict, W: int, H: int) -> Layout:
         bx.y += y0
     parts.append(logo(d, el, et, u))
     parts.append(f'<g id="txt" transform="translate(0 {y0:.1f})">{txt}</g>')
-    fsvg, fbox = footer(d, b, W, H, u, c["muted"], pad)
     psvg, pbox = page_mark(d, b, H, u, c["muted"], pad, edges(d, pad)[3])
+    _, er_, _, el_ = edges(d, pad)
+    fsvg, fbox = footer(d, b, W, H, u, c["muted"], pad, max_w=W - el_ - er_ - (pbox.w + u * 0.04 if pbox else 0))
     parts += [fsvg, psvg]
     boxes += [x for x in (fbox, pbox) if x]
     parts.append("</svg>")
@@ -456,8 +457,9 @@ def card(d: dict, b: dict, W: int, H: int) -> Layout:
         bx.y += y0
     parts.append(logo(d, W - er - u * 0.09, et, u) if d.get("logo") else "")
     parts.append(f'<g id="txt" transform="translate(0 {y0:.1f})">{txt}</g>')
-    fsvg, fbox = footer(d, b, W, H, u, c["muted"], pad)
     psvg, pbox = page_mark(d, b, H, u, c["muted"], pad, edges(d, pad)[3])
+    _, er_, _, el_ = edges(d, pad)
+    fsvg, fbox = footer(d, b, W, H, u, c["muted"], pad, max_w=W - el_ - er_ - (pbox.w + u * 0.04 if pbox else 0))
     parts += [fsvg, psvg]
     boxes += [x for x in (fbox, pbox) if x]
     parts.append("</svg>")

@@ -65,6 +65,8 @@ if not og:
 ind = og.group(1)
 if not (s0 <= base.start() < e0) or base.group(1) != ind:
     fail("metadataBase is not a top-level property of `export const metadata`")
+if re.search(r"""^\s*["'](twitter|openGraph|metadataBase)["']\s*:""", blk, re.MULTILINE):
+    fail("quoted metadata keys: edit by hand")
 if re.search(r"^\s*twitter: \{\s*$", blk, re.MULTILINE):
     fail("multi-line twitter block")
 twitter_lines = re.findall(r"^\s*twitter:.*$", blk, re.MULTILINE)

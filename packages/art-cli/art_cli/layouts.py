@@ -104,7 +104,8 @@ class Frame:
         self.parts.append(psvg)
         if pbox:
             self.boxes.append(pbox)
-        fsvg, fbox = T.footer(d, b, W, H, u, self.muted, self.pad)
+        room = W - self.x0 - (W - self.x1) - (pbox.w + u * 0.04 if pbox else 0)
+        fsvg, fbox = T.footer(d, b, W, H, u, self.muted, self.pad, max_w=room)
         self.parts.append(fsvg)
         if fbox:
             self.boxes.append(fbox)
@@ -198,8 +199,11 @@ def bullets(d: dict, b: dict, W: int, H: int) -> T.Layout:
     """A heading and 2-8 items, numbered (numbered: true) or with accent dots."""
     fr = Frame(d, b, W, H)
     u, w = fr.u, fr.w
-    items = [str(i) for i in d.get("items", [])][:8]
-    numbered = bool(d.get("numbered"))
+    items = [str(i) for i in d.get("items", [])]
+    if len(items) > 8:
+        fr.warnings.append(f"list shows 8 of {len(items)} items (split into two posts or a carousel)")
+        items = items[:8]
+    numbered = str(d.get("numbered", "")).lower() in ("true", "1", "yes")
 
     def block(k: float, y: float) -> float:
         y0 = y
@@ -214,6 +218,7 @@ def bullets(d: dict, b: dict, W: int, H: int) -> T.Layout:
             cy = y + size * 0.8
             if numbered:
                 fr.parts.append(f'<circle cx="{fr.x0 + mark / 2:.1f}" cy="{cy:.1f}" r="{mark / 2:.1f}" fill="{fr.c["accent"]}"/>')
+                fr.boxes.append(T.Box(f"num{n}", fr.x0, cy - mark / 2, mark, mark, fr.c["on_accent"], round(size * 0.8), bg=fr.c["accent"]))
                 fr.parts.append(f'<g id="txt-num{n}"><text x="{fr.x0 + mark / 2:.1f}" y="{cy + size * 0.33:.1f}" font-family="{T.esc(fr.fb)}" '
                                 f'font-size="{round(size * 0.8)}" font-weight="700" fill="{fr.c["on_accent"]}" text-anchor="middle">{n}</text></g>')
             else:
@@ -301,7 +306,7 @@ def price(d: dict, b: dict, W: int, H: int) -> T.Layout:
 
 def _product(fr: Frame, d: dict, x: float, y: float, w: float, h: float) -> None:
     """The product cut out of its photo (unless cutout: false), with a soft shadow, contained in the box."""
-    if d.get("cutout", True):
+    if str(d.get("cutout", True)).lower() not in ("false", "0", "no"):
         im = with_shadow(cutout(d["image"]))
     else:
         im = crop_to(d["image"], w, h, d.get("focus"))
@@ -367,6 +372,8 @@ def compare(d: dict, b: dict, W: int, H: int) -> T.Layout:
             _, hh = fr.pill(f"label{n}", label, cx + u * 0.03, iy, round(u * 0.032), cw - u * 0.06, tag=True)
             iy += hh + u * 0.03
             size = round(u * (0.034 if not stacked else 0.05))
+            if len(side.get("items", [])) > 6:
+                fr.warnings.append(f"side {n + 1} shows 6 of {len(side['items'])} items")
             for m, item in enumerate(side.get("items", [])[:6]):
                 mark = "✓" if n else "•"
                 hh = fr.text(f"side{n}-{m}", f"{mark}  {item}", cx + u * 0.03, iy, cw - u * 0.06, size, lines=2, lh=1.3)

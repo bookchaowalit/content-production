@@ -13,9 +13,13 @@ staged=$(git diff --cached --no-renames --name-only | sort -u)
 stray=$(comm -23 <(printf '%s\n' "$staged") <(printf '%s\n' "$allowed") | grep -v '^$')
 [ -z "$stray" ] || { echo "FAIL staged paths you did not name: $stray"; exit 1; }
 dirty=$(git diff --name-only); [ -z "$dirty" ] || { echo "FAIL unstaged tracked changes: $dirty"; exit 1; }
-git commit -q -m "feat(seo): add a 1200x630 social card to every page
+if [ -n "$staged" ]; then
+  git commit -q -m "feat(seo): add a 1200x630 social card to every page
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" || { echo "FAIL commit"; exit 1; }
+else
+  echo "nothing new to commit: shipping the commit made by an earlier run"  # e.g. the push failed last time
+fi
 sha=$(git rev-parse --short HEAD); br=$branch
 git fetch -q origin main
 ahead=$(git rev-list --count origin/main..HEAD)
@@ -31,4 +35,6 @@ if [ -z "$left" ]; then cd "$clone" && git worktree remove --force "$wt" && git 
 else echo "KEPT $wt (uncommitted files):"; echo "$left"; fi
 # Vercel rate-limits ~80-100 deploys/24 h: queue the repo so a local cron redeploys main when quota frees up.
 q=${DEPLOY_QUEUE:-$HOME/.local/share/deploy-when-quota/deploy-pending.sh}
-[ -x "$q" ] && "$q" add "$owner/$repo" || true
+if [ -x "$q" ]; then
+  "$q" add "$owner/$repo" || { echo "WARN pushed, but queueing the deploy failed: run $q add $owner/$repo"; exit 3; }
+fi

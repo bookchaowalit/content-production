@@ -178,6 +178,21 @@ def cmd_final(a: argparse.Namespace) -> None:
             "route": "claude-art", "privacy_class": "internal", "purpose": "claude-art final"}
     if a.bg:
         body["params"] = {"background": a.bg}
+    job = None
+    if a.idempotency_key:
+        # resume first: the gateway replays a job it already has for this key without a new budget check;
+        # expected 0 makes it refuse (no charge) when the key is unknown, so nothing new is ever created here
+        st, prev = call("POST", "/api/ai/media/requests", tok, {**body, "expected_reserved_usd": 0},
+                        {"Idempotency-Key": a.idempotency_key})
+        if st in (200, 201, 202) and prev.get("id"):
+            job = prev
+            print(f"resumed {job['id']} (no new charge)", flush=True)
+    if job is None:
+        job = _create_paid(a, tok, body)
+    _wait_and_save(a, tok, job, body)
+
+
+def _create_paid(a: argparse.Namespace, tok: str, body: dict) -> dict:
     st, dry = call("POST", "/api/ai/media/requests", tok, {**body, "dry_run": True})
     if st != 200:
         sys.exit(f"dry run refused ({st}): {json.dumps(dry, ensure_ascii=False)}")
@@ -189,17 +204,21 @@ def cmd_final(a: argparse.Namespace) -> None:
         sys.exit("cancelled")
     # a retry with the same key returns the job already created instead of paying again
     key = a.idempotency_key or f"art-{uuid.uuid4()}"
-    print(f"idempotency key: {key}  (if this run breaks, rerun with --idempotency-key {key})")
+    print(f"idempotency key: {key}  (if this run breaks, rerun with --idempotency-key {key})", flush=True)
     st, job = call("POST", "/api/ai/media/requests", tok, {**body, "expected_reserved_usd": cost},
                    {"Idempotency-Key": key})
     if st not in (200, 201, 202):
         sys.exit(f"create refused ({st}): {json.dumps(job, ensure_ascii=False)}")
+    return job
+
+
+def _wait_and_save(a: argparse.Namespace, tok: str, job: dict, body: dict) -> None:
     jid = job["id"]
     print(f"queued {jid}")
     deadline = time.time() + 300
     while True:
         time.sleep(3)
-        st, s = call("GET", f"/api/ai/media/requests/{jid}", tok)
+        _, s = call("GET", f"/api/ai/media/requests/{jid}", tok)
         status = s.get("status")
         if status in ("completed", "failed", "cancelled", "partial") or time.time() > deadline:
             break
@@ -337,7 +356,7 @@ def render_job(job: dict, brand_name: str | None, out: Path, base: Path, taken: 
     if job.get("slides"):
         return render_carousel(job, brand_name, out, base, taken)
     brand = T.load_brand(job.get("brand", brand_name))
-    data = _resolve_paths(dict(job.get("data", {})), base)
+    data = _resolve_paths(_text_values(dict(job.get("data", {}))), base)
     tpl = all_templates().get(job.get("template", "poster"))
     if not tpl:
         sys.exit(f"unknown template {job.get('template')}; use {', '.join(all_templates())}")
@@ -440,6 +459,8 @@ def check_bands(boxes, zones, label: str) -> list[str]:
 
 
 def check_boxes(boxes, bg, brand, W, H) -> list[str]:
+    from PIL import Image
+
     warn = []
     for bx in boxes:
         if bx.cut:
@@ -459,7 +480,9 @@ def check_boxes(boxes, bg, brand, W, H) -> list[str]:
             x1, y1 = min(W, int(bx.x + bx.w)), min(H, int(bx.y + bx.h))
             if x1 <= x0 or y1 <= y0:
                 continue
-            region = bg.crop((x0, y0, x1, y1)).resize((48, 24))
+            # nearest-neighbour samples keep thin light/dark stripes instead of averaging them away
+            region = bg.crop((x0, y0, x1, y1))
+            region = region.resize((min(region.width, 240), min(region.height, 120)), Image.NEAREST)
             fg = _hex(bx.color)
             vals = sorted(_contrast(fg, px) for px in region.getdata())
             ratio = vals[len(vals) // 10]  # 10th percentile: the worst tenth of the background
@@ -475,8 +498,11 @@ def contact_grid(pngs: list[Path], dest: Path, row_h: int = 360, max_w: int = 24
     from PIL import Image
 
     gap = 12
-    ims = [Image.open(p).convert("RGB") for p in pngs]
-    ims = [im.resize((max(1, im.width * row_h // im.height), row_h)) for im in ims]
+    ims = []
+    for p in pngs:  # one full-size picture in memory at a time
+        with Image.open(p) as im:
+            im.draft("RGB", (im.width * row_h // max(1, im.height), row_h))
+            ims.append(im.convert("RGB").resize((max(1, im.width * row_h // im.height), row_h)))
     rows, cur, w = [], [], gap
     for im in ims:
         if cur and w + im.width + gap > max_w:
@@ -529,18 +555,19 @@ def cmd_sizes(a: argparse.Namespace) -> None:
 
 
 def cmd_template(a: argparse.Namespace) -> None:
-    data = json.loads(a.data) if a.data.strip().startswith("{") else json.loads(Path(a.data).read_text())
+    inline = a.data.strip().startswith("{")
+    data = json.loads(a.data) if inline else json.loads(Path(a.data).read_text())
     job = {"template": a.template, "data": data, "sizes": a.size.split(","), "name": a.name, "keep_svg": a.keep_svg}
-    out = out_dir(a.out, data.get("title", a.template))
-    _report(render_job(job, a.brand, out, Path.cwd()), out)
+    out = out_dir(a.out, str(data.get("title", a.template)))
+    base = Path.cwd() if inline else Path(a.data).resolve().parent  # paths in a data file are relative to it
+    _report(render_job(job, a.brand, out, base), out)
 
 
 def cmd_batch(a: argparse.Namespace) -> None:
     spec_path = Path(a.spec)
     raw = spec_path.read_text()
     if spec_path.suffix in (".yaml", ".yml"):
-        import yaml
-        spec = yaml.safe_load(raw)
+        spec = _yaml_strings(raw)
     else:
         spec = json.loads(raw)
     out = Path(a.out or spec.get("out") or out_dir(None, spec_path.stem))
@@ -552,6 +579,32 @@ def cmd_batch(a: argparse.Namespace) -> None:
     _report(results, out)
 
 
+def _yaml_strings(raw: str):
+    """YAML where numbers, dates and times stay text as written (10:00 is not 600, 2026-12-13 not a date)."""
+    import yaml
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    Loader.yaml_implicit_resolvers = {
+        k: [(tag, rx) for tag, rx in v if tag not in ("tag:yaml.org,2002:int", "tag:yaml.org,2002:float",
+                                                       "tag:yaml.org,2002:timestamp")]
+        for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()
+    }
+    return yaml.load(raw, Loader=Loader)  # a SafeLoader subclass: no arbitrary objects
+
+
+def _text_values(v):
+    """JSON numbers in data become text, so 299 or 87 render like "299" (bools and None stay)."""
+    if isinstance(v, dict):
+        return {k: x if str(k).startswith("_") else _text_values(x) for k, x in v.items()}  # _slide etc. are internal
+    if isinstance(v, list):
+        return [_text_values(x) for x in v]
+    if isinstance(v, int | float) and not isinstance(v, bool):
+        return str(v)
+    return v
+
+
 def cmd_check(a: argparse.Namespace) -> None:
     from PIL import Image
 
@@ -560,10 +613,8 @@ def cmd_check(a: argparse.Namespace) -> None:
         rep = p / "report.json" if p.is_dir() else None
         if rep and rep.exists():
             for r in json.loads(rep.read_text()):
-                # the folder being checked wins over the path stored at render time (copied or moved reports)
+                # the folder being checked is the truth: a copied report with missing pictures says so
                 fp = p / Path(r["file"]).name
-                if not fp.exists():
-                    fp = Path(r["file"])
                 ok = fp.exists()
                 print(("OK  " if ok and not r["warnings"] else "WARN"), fp.name, r["size"], *r["warnings"], "" if ok else "(missing)")
             continue

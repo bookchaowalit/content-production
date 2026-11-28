@@ -79,3 +79,5 @@ uv pip install -e ".[dev]" && python -m pytest
 - `art 3d` on a `.blend` whose visible mesh has a parent that is hidden from render (or sits in a hidden
   collection): the parent is not linked, so the mesh is not attached to the turntable pivot and is not
   normalised. Unparent it in the file or make the parent visible.
+- `*word*` emphasis colours every occurrence of the marked words in that title, not only the marked
+  one (the wrapped lines are matched by text, not by position). Mark a word that appears once.
