@@ -194,3 +194,20 @@ def test_check_finds_files_of_a_report_with_relative_or_moved_paths(tmp_path, ca
     cli.cmd_check(type("A", (), {"files": [str(tmp_path)]})())
     out = capsys.readouterr().out
     assert out.startswith("OK") and "(missing)" not in out
+
+
+@pytest.mark.parametrize("size", [(1200, 630), (1080, 1080), (1080, 1920)])
+def test_split_places_logo_on_the_panel_above_the_text(tmp_path, size):
+    import re
+
+    W, H = size
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (8, 8), (255, 0, 0, 255)).save(logo)
+    lay = T.split({"title": "Hi", "subtitle": "there", "logo": str(logo)}, T.load_brand(None), W, H)
+    x, y, s = (float(v) for v in re.search(r'<image x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"', lay.svg).groups())
+    title = next(bx for bx in lay.boxes if bx.role == "title")
+    assert y + s <= title.y  # logo above the title, not over it
+    if W > H * 1.1:
+        assert x + s <= W * 0.52  # landscape: on the text panel, left of the photo
+    else:
+        assert y >= H * 0.52  # portrait: below the photo

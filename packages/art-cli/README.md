@@ -53,7 +53,6 @@ uv pip install -e ".[dev]" && python -m pytest
 
 ## Known gaps
 
-- `split` ignores `logo` (poster and card place it); add a panel slot when a client needs it.
 - `art 3d` frames the camera from the swept circle (2 × radius) and the height seen at the shot's
   elevation, plus a margin, not from a full perspective projection of every vertex. Very deep or
   very tall models at steep angles can come out a little loose or tight; pass `--lens` or use

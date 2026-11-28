@@ -331,6 +331,11 @@ def split(d: dict, b: dict, W: int, H: int) -> Layout:
         parts.append(bg_image(data_uri(d["image"]), *img_box))
     else:
         parts.append(f'<rect x="{img_box[0]}" y="{img_box[1]}" width="{img_box[2]}" height="{img_box[3]}" fill="{c["bg"]}"/>')
+    if d.get("logo"):
+        # logo heads the text panel (on the panel colour, never over the photo); text moves down below it
+        parts.append(logo(d, tx, ty, u))
+        drop = u * 0.09 + u * 0.03
+        ty, th = ty + drop, th - drop
     parts.append(f'<rect x="{tx:.1f}" y="{ty:.1f}" width="{u * 0.07:.1f}" height="{u * 0.008:.1f}" fill="{c["accent"]}"/>')
     txt, boxes, used = text_block(d, b, tx, 0, tw, th, u, c["ink"], c["ink_muted"], c["accent"], 0.085)
     warns = [f"text block {used:.0f}px is taller than its panel {th:.0f}px (shorten the copy)"] if used > th + 1 else []
