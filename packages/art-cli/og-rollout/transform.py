@@ -26,6 +26,11 @@ def fail(msg: str) -> NoReturn:
 
 wt, alt = pathlib.Path(sys.argv[1]), sys.argv[2]
 lay = wt / "app/layout.tsx"
+if not lay.exists():
+    fail("no app/layout.tsx (src/app layouts are not handled: add the card by hand)")
+pkg = json.loads((wt / "package.json").read_text()) if (wt / "package.json").exists() else {}
+if "vitest" not in {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}:
+    fail("the site does not test with Vitest; write tests/og.test.ts for its own runner by hand")
 t = lay.read_text()
 lib = wt / "lib/social-card.ts"
 if lib.exists() or "SOCIAL_CARD" in t:
@@ -33,10 +38,11 @@ if lib.exists() or "SOCIAL_CARD" in t:
 
 # only an unconditional `metadataBase: new URL(<expr>),` property line: a conditional one
 # (`...(url ? { metadataBase: new URL(url) } : {})`) means the origin may be unset at build time
-base = re.search(r"^\s*metadataBase: new URL\((\"[^\"]*\"|'[^']*'|[\w.]+)\),\s*$", t, re.MULTILINE)
+# ...and it must be a top-level property of the root metadata block (same indent as openGraph)
+base = re.search(r"^([ \t]*)metadataBase: new URL\((\"[^\"]*\"|'[^']*'|[\w.]+)\),\s*$", t, re.MULTILINE)
 if not base:
     fail("no unconditional `metadataBase: new URL(...)` line in app/layout.tsx")
-origin = base.group(1).strip()
+origin = base.group(2).strip()
 
 
 
@@ -53,10 +59,12 @@ def root_span(text: str) -> tuple[int, int]:
 
 s0, e0 = root_span(t)
 blk = t[s0:e0]
-og = re.search(r"^(\s*)openGraph: \{ (.*) \},\n", blk, re.MULTILINE)
+og = re.search(r"^([ \t]*)openGraph: \{ (.*) \},\n", blk, re.MULTILINE)
 if not og:
     fail("no single-line root openGraph")
 ind = og.group(1)
+if not (s0 <= base.start() < e0) or base.group(1) != ind:
+    fail("metadataBase is not a top-level property of `export const metadata`")
 if re.search(r"^\s*twitter: \{\s*$", blk, re.MULTILINE):
     fail("multi-line twitter block")
 twitter_lines = re.findall(r"^\s*twitter:.*$", blk, re.MULTILINE)

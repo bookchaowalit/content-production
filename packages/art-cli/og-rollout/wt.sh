@@ -1,5 +1,6 @@
 # shared by prep.sh and ship.sh (source it): sets wt and checks that an existing worktree belongs to $clone
 # and sits on feat/og-image, so two clones with the same basename (different owners) never share one.
+clone=$(cd "$clone" && pwd -P) || { echo "FAIL no clone $clone"; exit 1; }
 owner=$(git -C "$clone" remote get-url origin | sed -E 's#.*[:/]([^/]+)/[^/]+(\.git)?$#\1#')
 repo=$(basename "$clone")
 wt=~/bookchaowalit-empire/worktrees/$owner-$repo-og

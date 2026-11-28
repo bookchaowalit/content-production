@@ -22,6 +22,8 @@ export const metadata: Metadata = {
 def run(tmp_path: pathlib.Path, layout: str) -> subprocess.CompletedProcess[str]:
     (tmp_path / "app").mkdir()
     (tmp_path / "app/layout.tsx").write_text(layout)
+    if not (tmp_path / "package.json").exists():
+        (tmp_path / "package.json").write_text('{"devDependencies": {"vitest": "^3"}}')
     return subprocess.run(
         [sys.executable, str(SCRIPT), str(tmp_path), "Demo card"],
         capture_output=True,
@@ -122,3 +124,18 @@ def test_accepts_a_constant_metadata_base(tmp_path: pathlib.Path) -> None:
     layout = LAYOUT.replace('new URL("https://demo.example.com")', "new URL(SITE_URL)")
     assert run(tmp_path, layout).returncode == 0
     assert "socialCard(SITE_URL)" in (tmp_path / "app/layout.tsx").read_text()
+
+
+def test_refuses_a_site_without_vitest(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "node --test"}}')
+    res = run(tmp_path, LAYOUT)
+    assert res.returncode == 2 and "Vitest" in res.stdout
+
+
+def test_refuses_a_nested_metadata_base(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace(
+        '  metadataBase: new URL("https://demo.example.com"),\n',
+        '  ...(process.env.URL\n    ? {\n        metadataBase: new URL("https://demo.example.com"),\n      }\n    : {}),\n',
+    )
+    res = run(tmp_path, layout)
+    assert res.returncode == 2 and "top-level" in res.stdout

@@ -33,6 +33,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 
 GATEWAY = os.environ.get("ART_GATEWAY_URL", "https://api.bookchaowalit.com")
@@ -135,12 +136,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _gateway_opener = urllib.request.build_opener(_NoRedirect)
 
 
-def call(method: str, path: str, tok: str, body: dict | None = None) -> tuple[int, dict]:
+def call(method: str, path: str, tok: str, body: dict | None = None,
+         extra_headers: dict | None = None) -> tuple[int, dict]:
     req = urllib.request.Request(
         _gateway_base() + path, method=method,
         data=json.dumps(body).encode() if body is not None else None,
         headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json",
-                 "User-Agent": "art-cli/1.0"})
+                 "User-Agent": "art-cli/1.0", **(extra_headers or {})})
     try:
         with _gateway_opener.open(req, timeout=60) as r:
             return r.status, json.load(r)
@@ -185,8 +187,12 @@ def cmd_final(a: argparse.Namespace) -> None:
         sys.exit(f"over --max-usd {a.max_usd}; not created")
     if not a.yes and input("create? [y/N] ").strip().lower() != "y":
         sys.exit("cancelled")
-    st, job = call("POST", "/api/ai/media/requests", tok, {**body, "expected_reserved_usd": cost})
-    if st != 202:
+    # a retry with the same key returns the job already created instead of paying again
+    key = a.idempotency_key or f"art-{uuid.uuid4()}"
+    print(f"idempotency key: {key}  (if this run breaks, rerun with --idempotency-key {key})")
+    st, job = call("POST", "/api/ai/media/requests", tok, {**body, "expected_reserved_usd": cost},
+                   {"Idempotency-Key": key})
+    if st not in (200, 201, 202):
         sys.exit(f"create refused ({st}): {json.dumps(job, ensure_ascii=False)}")
     jid = job["id"]
     print(f"queued {jid}")
@@ -226,12 +232,15 @@ def cmd_text(a: argparse.Namespace) -> None:
 
     pad = round(W * 0.06)
     max_w = W - pad * 2
-    tf = T.fit(a.title, a.font, True, max_w, 2, a.title_size or round(W * 0.075), round(W * 0.035))
+    t_max = a.title_size or round(W * 0.075)
+    tf = T.fit(a.title, a.font, True, max_w, 2, t_max, min(t_max, round(W * 0.035)))
     ts = tf.size
-    sf = T.fit(a.subtitle, a.font, False, max_w, 2, a.sub_size or round(ts * 0.5), round(W * 0.022)) if a.subtitle else None
+    s_max = a.sub_size or round(ts * 0.5)
+    sf = T.fit(a.subtitle, a.font, False, max_w, 2, s_max, min(s_max, round(W * 0.022))) if a.subtitle else None
     ss = sf.size if sf else 0
+    pad_y = min(pad, round(H * 0.08))  # banners: a width-based margin would push text off a short image
     block = ts * 1.2 * len(tf.lines) + (ss * 1.4 * len(sf.lines) + ss * 0.4 if sf else 0)
-    room = H - pad * 2
+    room = H - pad_y * 2
     while block > room and ts > max(8, round(W * 0.02)):  # too tall for the image: shrink both lines together
         k = max(0.5, room / block) * 0.98
         tf = T.fit(a.title, a.font, True, max_w, 2, max(8, int(ts * k)), max(8, int(ts * k * 0.6)))
@@ -242,11 +251,11 @@ def cmd_text(a: argparse.Namespace) -> None:
     if block > room:
         print(f"WARN text block {block:.0f}px is taller than the image room {room:.0f}px (shorten it)")
     if a.pos == "top":
-        y0 = pad + ts
+        y0 = pad_y + ts
     elif a.pos == "center":
         y0 = (H - block) / 2 + ts
     else:
-        y0 = H - pad - block + ts
+        y0 = H - pad_y - block + ts
     for f, role in ((tf, "title"), (sf, "subtitle")):
         if f and f.truncated:
             print(f"WARN {role}: text cut to {len(f.lines)} lines (shorten it)")
@@ -367,7 +376,6 @@ def render_job(job: dict, brand_name: str | None, out: Path, base: Path, taken: 
 
 def check_boxes(boxes, bg, brand, W, H) -> list[str]:
     warn = []
-    u = min(W, H)
     for bx in boxes:
         if bx.cut:
             warn.append(f"{bx.role}: label cut with an ellipsis (shorten it)")
@@ -388,7 +396,8 @@ def check_boxes(boxes, bg, brand, W, H) -> list[str]:
             fg = _hex(bx.color)
             vals = sorted(_contrast(fg, px) for px in region.getdata())
             ratio = vals[len(vals) // 10]  # 10th percentile: the worst tenth of the background
-        need = 3.0 if bx.size >= u * 0.045 or bx.role == "title" else 4.5
+        large = bx.size >= 24 or (bx.role == "title" and bx.size >= 19)  # WCAG large text (titles are bold)
+        need = 3.0 if large else 4.5
         if ratio < need:
             warn.append(f"{bx.role}: contrast {ratio:.1f} < {need} (add scrim, change colour or image)")
     return warn
@@ -620,6 +629,7 @@ def main() -> None:
     f.add_argument("-n", type=int, default=1)
     f.add_argument("--bg", choices=["auto", "transparent", "opaque"])
     f.add_argument("--max-usd", type=float, default=0.25, help="refuse when the dry-run price is higher")
+    f.add_argument("--idempotency-key", help="reuse the key a broken run printed: the gateway returns that job, no second charge")
     f.add_argument("--yes", action="store_true", help="skip the confirm prompt")
     f.add_argument("-o", "--out")
     f.set_defaults(fn=cmd_final)

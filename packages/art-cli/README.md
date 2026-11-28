@@ -34,6 +34,8 @@ Runtimes found on `PATH`: `resvg` (required for templates), `blender` and `ffmpe
   `newmm`, so lines never break inside a word. Too long → shrink to a floor → ellipsis + WARN.
 - Contrast: each picture is also rendered without its text group; the worst 10 % of background
   pixels under every text box must reach WCAG 3:1 (titles, large text) or 4.5:1.
+- `art final` sends an `Idempotency-Key` and prints it first; after a broken run, rerun with
+  `--idempotency-key <key>` and the gateway returns that job instead of charging again.
 - `art final` reads the gateway token from `$CLAUDE_ART_TOKEN` or Infisical `/ai-media`
   `CLAUDE_ART_TOKEN` at run time and never prints it. Spend is capped per subject by the gateway.
 - `art 3d` normalises any glb/gltf/obj/fbx/stl/ply/usd/blend model, lights it with three area lights
@@ -57,10 +59,6 @@ uv pip install -e ".[dev]" && python -m pytest
   elevation, plus a margin, not from a full perspective projection of every vertex. Very deep or
   very tall models at steep angles can come out a little loose or tight; pass `--lens` or use
   `--frames 2` to preview first.
-- `art final` sends no idempotency key: if the connection drops after the gateway queued a paid job but
-  before the CLI read its id, a retry creates a second paid job. The subject's monthly cap bounds the
-  loss; check the gateway's media request list before retrying. Needs gateway support for
-  `Idempotency-Key` first.
 - `art 3d` on a `.blend` whose visible mesh has a parent that is hidden from render (or sits in a hidden
   collection): the parent is not linked, so the mesh is not attached to the turntable pivot and is not
   normalised. Unparent it in the file or make the parent visible.

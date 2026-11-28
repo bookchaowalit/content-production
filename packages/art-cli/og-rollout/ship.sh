@@ -8,8 +8,8 @@ wt_belongs || { echo "FAIL no worktree $wt (run prep.sh)"; exit 1; }
 cd "$wt" || exit 1
 git add -- "$@" || exit 1
 # the index must hold only the requested paths, and no other tracked file may be modified
-allowed=$(git diff --cached --name-only -- "$@" | sort -u)  # includes deletions of named paths
-staged=$(git diff --cached --name-only | sort -u)
+allowed=$(git diff --cached --no-renames --name-only -- "$@" | sort -u)  # includes deletions of named paths
+staged=$(git diff --cached --no-renames --name-only | sort -u)
 stray=$(comm -23 <(printf '%s\n' "$staged") <(printf '%s\n' "$allowed") | grep -v '^$')
 [ -z "$stray" ] || { echo "FAIL staged paths you did not name: $stray"; exit 1; }
 dirty=$(git diff --name-only); [ -z "$dirty" ] || { echo "FAIL unstaged tracked changes: $dirty"; exit 1; }
@@ -17,6 +17,9 @@ git commit -q -m "feat(seo): add a 1200x630 social card to every page
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" || { echo "FAIL commit"; exit 1; }
 sha=$(git rev-parse --short HEAD); br=$branch
+git fetch -q origin main
+ahead=$(git rev-list --count origin/main..HEAD)
+[ "$ahead" = 1 ] || { echo "FAIL $wt holds $ahead commits ahead of origin/main, expected only this one; push by hand after review"; exit 1; }
 [ "$(git -C "$clone" branch --show-current)" = main ] || { echo "FAIL clone not on main"; exit 1; }
 [ -z "$(git -C "$clone" status --porcelain --untracked-files=no)" ] || { echo "FAIL clone dirty"; exit 1; }
 git -C "$clone" fetch -q origin && git -C "$clone" merge -q --ff-only origin/main && git -C "$clone" merge -q --ff-only "$br" || { echo "FAIL merge"; exit 1; }
