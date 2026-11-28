@@ -36,7 +36,7 @@ def test_spreads_card_and_drops_root_twitter_text(tmp_path: pathlib.Path) -> Non
     res = run(tmp_path, LAYOUT)
     assert res.returncode == 0, res.stdout + res.stderr
     out = (tmp_path / "app/layout.tsx").read_text()
-    assert 'import { socialCard } from "@/lib/social-card";' in out
+    assert 'import { socialCard } from "../lib/social-card";' in out
     assert 'const SOCIAL_CARD = socialCard("https://demo.example.com");' in out
     assert 'siteName: "Demo", ...SOCIAL_CARD.openGraph }' in out
     assert 'twitter: { creator: "@demo", ...SOCIAL_CARD.twitter },' in out
@@ -139,3 +139,10 @@ def test_refuses_a_nested_metadata_base(tmp_path: pathlib.Path) -> None:
     )
     res = run(tmp_path, layout)
     assert res.returncode == 2 and "top-level" in res.stdout
+
+
+def test_font_alias_mocks_the_export_name(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace('import { Inter } from "next/font/google";', 'import { Inter as BrandInter } from "next/font/google";')
+    assert run(tmp_path, layout).returncode == 0
+    test = (tmp_path / "tests/og.test.ts").read_text()
+    assert "Inter: () =>" in test and "as BrandInter" not in test

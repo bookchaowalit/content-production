@@ -18,12 +18,10 @@ Infisical /ai-media CLAUDE_ART_TOKEN at run time (or $CLAUDE_ART_TOKEN) and neve
 from __future__ import annotations
 
 import argparse
-import base64
 import datetime as dt
 import html
 import json
 import math
-import mimetypes
 import os
 import re
 import subprocess
@@ -218,7 +216,10 @@ def _wait_and_save(a: argparse.Namespace, tok: str, job: dict, body: dict) -> No
     deadline = time.time() + 300
     while True:
         time.sleep(3)
-        _, s = call("GET", f"/api/ai/media/requests/{jid}", tok)
+        st, s = call("GET", f"/api/ai/media/requests/{jid}", tok)
+        if st >= 400:
+            sys.exit(f"polling {jid} failed ({st}): {json.dumps(s, ensure_ascii=False)}; the job is paid, resume with "
+                     f"--idempotency-key once the cause is fixed")
         status = s.get("status")
         if status in ("completed", "failed", "cancelled", "partial") or time.time() > deadline:
             break
@@ -245,8 +246,9 @@ def cmd_text(a: argparse.Namespace) -> None:
     src = Path(a.image)
     im = Image.open(src)
     W, H = im.size
-    mime = mimetypes.guess_type(src.name)[0] or "image/png"
-    b64 = base64.b64encode(src.read_bytes()).decode()
+    from .imaging import to_uri
+
+    href = to_uri(im)  # re-encoded as PNG/JPEG: resvg draws nothing for BMP, TIFF and other formats
     from . import templates as T
 
     pad = round(W * 0.06)
@@ -289,7 +291,7 @@ def cmd_text(a: argparse.Namespace) -> None:
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{W}" height="{H}">',
         f'<defs>{shade}<filter id="s"><feDropShadow dx="0" dy="{max(1, ts // 30)}" stdDeviation="{max(1, ts // 18)}" flood-opacity="0.45"/></filter></defs>',
-        f'<image width="{W}" height="{H}" xlink:href="data:{mime};base64,{b64}"/>',
+        f'<image width="{W}" height="{H}" xlink:href="{href}"/>',
         f'<rect width="{W}" height="{H}" fill="url(#g)"/>' if a.scrim and a.pos != "center" else "",
         f'<g font-family="{esc(a.font)}" fill="{esc(a.color)}" text-anchor="{anchor}" filter="url(#s)">',
         *(f'<text x="{x}" y="{y0 + i * ts * 1.2:.1f}" font-size="{ts}" font-weight="700">{esc(line)}</text>'
@@ -377,7 +379,7 @@ def render_job(job: dict, brand_name: str | None, out: Path, base: Path, taken: 
             stem_name, n = f"{name}-{_safe_name(label)}-{n}", n + 1
         taken.add(stem_name)
         png = out / f"{stem_name}.png"
-        svg = out / f"{stem_name}.svg" if job.get("keep_svg") else _temp_path(out, ".svg")
+        svg = out / f"{stem_name}.svg" if flag(job.get("keep_svg")) else _temp_path(out, ".svg")
         bg_svg, bg_png = _temp_path(out, ".svg"), _temp_path(out, ".png")
         try:
             svg.write_text(lay.svg, encoding="utf-8")
@@ -387,7 +389,7 @@ def render_job(job: dict, brand_name: str | None, out: Path, base: Path, taken: 
             warn = list(lay.warnings) + check_boxes(lay.boxes, Image.open(bg_png).convert("RGB"), brand, W, H)
             warn += check_bands(lay.boxes, bands(label, W, H), label)
         finally:
-            for f in (bg_svg, bg_png) + (() if job.get("keep_svg") else (svg,)):
+            for f in (bg_svg, bg_png) + (() if flag(job.get("keep_svg")) else (svg,)):
                 f.unlink(missing_ok=True)
         im = Image.open(png)
         if im.size != (W, H):
@@ -580,7 +582,8 @@ def cmd_batch(a: argparse.Namespace) -> None:
 
 
 def _yaml_strings(raw: str):
-    """YAML where numbers, dates and times stay text as written (10:00 is not 600, 2026-12-13 not a date)."""
+    """YAML where every plain scalar stays text as written: 10:00 is not 600, 2026-12-13 not a date and
+    `title: No` not False. Flags (keep_svg, numbered, cutout) are read with flag()."""
     import yaml
 
     class Loader(yaml.SafeLoader):
@@ -588,10 +591,15 @@ def _yaml_strings(raw: str):
 
     Loader.yaml_implicit_resolvers = {
         k: [(tag, rx) for tag, rx in v if tag not in ("tag:yaml.org,2002:int", "tag:yaml.org,2002:float",
-                                                       "tag:yaml.org,2002:timestamp")]
+                                                       "tag:yaml.org,2002:timestamp", "tag:yaml.org,2002:bool")]
         for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()
     }
     return yaml.load(raw, Loader=Loader)  # a SafeLoader subclass: no arbitrary objects
+
+
+def flag(v) -> bool:
+    """true/yes/on/1 (any case) or a real bool: YAML flags arrive as text."""
+    return v is True or str(v).strip().lower() in ("true", "yes", "on", "1")
 
 
 def _text_values(v):

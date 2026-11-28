@@ -360,6 +360,12 @@ def logo(d: dict, x: float, y: float, u: float) -> str:
     return f'<image x="{x:.1f}" y="{y:.1f}" width="{s:.1f}" height="{s:.1f}" preserveAspectRatio="xMinYMin meet" xlink:href="{data_uri(d["logo"])}"/>'
 
 
+def unit(d: dict, W: int, H: int) -> float:
+    """Size unit: the short side of the area the platform leaves visible (yt-banner: 1546x423, not 2560x1440)."""
+    t, r, b, left = d.get("_inset", (0, 0, 0, 0))
+    return min(W - left - r, H - t - b)
+
+
 def edges(d: dict, pad: float) -> tuple[float, float, float, float]:
     """Margins (top, right, bottom, left): the layout padding plus the platform's UI safe zone."""
     t, r, b, left = d.get("_inset", (0, 0, 0, 0))
@@ -369,7 +375,7 @@ def edges(d: dict, pad: float) -> tuple[float, float, float, float]:
 # ------------------------------------------------------------------ layouts
 def poster(d: dict, b: dict, W: int, H: int) -> Layout:
     """Full-bleed image (or brand gradient), dark scrim, text bottom-left."""
-    c, u = b["colors"], min(W, H)
+    c, u = b["colors"], unit(d, W, H)
     pad = u * 0.07
     defs = (gradient(d, c, W, H) +
             '<linearGradient id="scrim" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0.82"/>'
@@ -399,7 +405,7 @@ def poster(d: dict, b: dict, W: int, H: int) -> Layout:
 
 def split(d: dict, b: dict, W: int, H: int) -> Layout:
     """Image on one side, text on a light panel on the other (stacked when portrait)."""
-    c, u = b["colors"], min(W, H)
+    c, u = b["colors"], unit(d, W, H)
     landscape = W > H * 1.1
     pad = u * 0.075
     parts = [header(W, H), f'<rect width="{W}" height="{H}" fill="{c["panel"]}"/>']
@@ -441,7 +447,7 @@ def split(d: dict, b: dict, W: int, H: int) -> Layout:
 
 def card(d: dict, b: dict, W: int, H: int) -> Layout:
     """No photo: brand gradient, accent bar, big centred-left text. Quotes, announcements, stats."""
-    c, u = b["colors"], min(W, H)
+    c, u = b["colors"], unit(d, W, H)
     pad = u * 0.09
     defs = gradient(d, c, W, H)
     parts = [header(W, H, defs), f'<rect width="{W}" height="{H}" fill="url(#bgg)"/>',

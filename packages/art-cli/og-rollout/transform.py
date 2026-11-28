@@ -112,7 +112,8 @@ export function socialCard(origin: string) {{
 
 # import after the last import line; the constant right before `export const metadata`
 at = imports[-1].end()
-t = t[:at] + 'import { socialCard } from "@/lib/social-card";\n' + t[at:]
+# relative paths: works whether or not the project maps the @/* alias (or maps it to src/)
+t = t[:at] + 'import { socialCard } from "../lib/social-card";\n' + t[at:]
 meta = re.search(r"^export const metadata", t, re.MULTILINE)
 assert meta
 t = (
@@ -140,7 +141,8 @@ lay.write_text(t)
 fonts = re.search(r'import \{ ([^}]+) \} from "next/font/google"', t)
 mock = ""
 if fonts:
-    names = [f.strip() for f in fonts.group(1).split(",")]
+    # `Inter as BrandInter` mocks the export name Inter
+    names = [f.strip().split(" as ")[0].strip() for f in fonts.group(1).split(",") if f.strip()]
     mock = (
         '\nvi.mock("next/font/google", () => ({ '
         + ", ".join(
@@ -151,8 +153,8 @@ if fonts:
 (wt / "tests").mkdir(exist_ok=True)
 (wt / "tests/og.test.ts").write_text(
     """import { describe, expect, it, vi } from "vitest";
-import { isShareableOrigin, OG_IMAGE, socialCard } from "@/lib/social-card";
-import { metadata } from "@/app/layout";
+import { isShareableOrigin, OG_IMAGE, socialCard } from "../lib/social-card";
+import { metadata } from "../app/layout";
 """
     + mock
     + """

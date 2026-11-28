@@ -39,7 +39,7 @@ class Frame:
 
     def __init__(self, d: dict, b: dict, W: int, H: int, pad_k: float = 0.08, plain: bool = False):
         self.d, self.b, self.W, self.H = d, b, W, H
-        self.c, self.u = b["colors"], min(W, H)
+        self.c, self.u = b["colors"], T.unit(d, W, H)
         self.pad = self.u * pad_k
         self.fh, self.fb = b["fonts"]["heading"], b["fonts"]["body"]
         self.landscape = W > H * 1.15
@@ -203,7 +203,7 @@ def bullets(d: dict, b: dict, W: int, H: int) -> T.Layout:
     if len(items) > 8:
         fr.warnings.append(f"list shows 8 of {len(items)} items (split into two posts or a carousel)")
         items = items[:8]
-    numbered = str(d.get("numbered", "")).lower() in ("true", "1", "yes")
+    numbered = str(d.get("numbered", "")).strip().lower() in ("true", "yes", "on", "1")
 
     def block(k: float, y: float) -> float:
         y0 = y
@@ -306,7 +306,7 @@ def price(d: dict, b: dict, W: int, H: int) -> T.Layout:
 
 def _product(fr: Frame, d: dict, x: float, y: float, w: float, h: float) -> None:
     """The product cut out of its photo (unless cutout: false), with a soft shadow, contained in the box."""
-    if str(d.get("cutout", True)).lower() not in ("false", "0", "no"):
+    if str(d.get("cutout", True)).strip().lower() not in ("false", "no", "off", "0"):
         im = with_shadow(cutout(d["image"]))
     else:
         im = crop_to(d["image"], w, h, d.get("focus"))

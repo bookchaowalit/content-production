@@ -120,7 +120,7 @@ def test_missing_required_data_is_refused():
 
 def test_yaml_numbers_dates_and_times_stay_text(tmp_path):
     spec = cli._yaml_strings("jobs:\n  - data: {value: 87, date: 2026-12-13, time: 10:00, numbered: true}\n")
-    assert spec["jobs"][0]["data"] == {"value": "87", "date": "2026-12-13", "time": "10:00", "numbered": True}
+    assert spec["jobs"][0]["data"] == {"value": "87", "date": "2026-12-13", "time": "10:00", "numbered": "true"}
     assert cli._text_values({"price": 299, "_slide": [0, 2]}) == {"price": "299", "_slide": [0, 2]}
 
 
@@ -136,3 +136,28 @@ def test_contrast_sees_thin_stripes():
 def test_list_warns_when_items_are_dropped():
     lay = layouts.bullets({"title": "x", "items": [str(i) for i in range(10)]}, BRAND, 1080, 1080)
     assert any("8 of 10" in w for w in lay.warnings)
+
+
+def test_yaml_yes_no_stay_text_and_flags_still_work():
+    spec = cli._yaml_strings("jobs:\n  - {keep_svg: true, data: {title: No, subtitle: On}}\n")
+    job = spec["jobs"][0]
+    assert job["data"] == {"title": "No", "subtitle": "On"} and cli.flag(job["keep_svg"])
+    assert not cli.flag("false") and not cli.flag(None)
+
+
+def test_yt_banner_card_stays_inside_the_visible_band():
+    W, H = 2560, 1440
+    d = {"eyebrow": "Sale", "title": "Order today", "cta": "Buy", "_inset": insets("yt-banner", W, H)}
+    lay = T.card(d, BRAND, W, H)
+    assert not cli.check_bands([b for b in lay.boxes if b.role != "footer"], bands("yt-banner", W, H), "yt-banner")
+
+
+def test_cutout_keeps_existing_palette_transparency(tmp_path):
+    p = tmp_path / "p.png"
+    im = Image.new("P", (40, 40), 0)
+    im.putpalette([0, 0, 0, 255, 0, 0] + [0] * 762)
+    ImageDraw.Draw(im).rectangle((10, 10, 30, 30), fill=1)
+    im.info["transparency"] = 0
+    im.save(p, transparency=0)
+    out = imaging.cutout(str(p))  # no rembg call: the picture is already cut out
+    assert out.mode == "RGBA" and out.size == (21, 21)

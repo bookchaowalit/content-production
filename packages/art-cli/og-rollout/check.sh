@@ -17,9 +17,13 @@ kill -0 $pid 2>/dev/null || { echo "FAIL next start exited (see $log)"; exit 1; 
 smf=$(mktemp); smc=$(curl -s -o "$smf" -w '%{http_code}' localhost:$port/sitemap.xml)
 case $smc in 200|404) ;; *) echo "FAIL sitemap.xml answered $smc"; kill -- -$pid 2>/dev/null; exit 1;; esac
 urls=$([ "$smc" = 200 ] && cat "$smf" | grep -oE '<loc>[^<]+' | sed 's/<loc>//')
+if grep -q '<sitemapindex' "$smf" 2>/dev/null; then  # an index lists child sitemaps: read their pages instead
+  kids=$urls; urls=""
+  for k in $kids; do urls="$urls $(curl -s "localhost:$port${k#$live}" | grep -oE '<loc>[^<]+' | sed 's/<loc>//')"; done
+fi
 appdir=app; [ -d src/app ] && appdir=src/app
 # private folders (_x) and parallel-route slots (@x) are not URLs
-static=$(find $appdir -name 'page.tsx' -o -name 'page.ts' -o -name 'page.mdx' | grep -v '\[' | grep -vE '/[_@][^/]*/' | sed -E "s#^$appdir##; s#/page\.(tsx|ts|mdx)\$##; s#/\([^)]*\)##g" | sed "s#^#$live#")
+static=$(find $appdir \( -name 'page.tsx' -o -name 'page.ts' -o -name 'page.jsx' -o -name 'page.js' -o -name 'page.mdx' \) | grep -v '\[' | grep -vE '/[_@][^/]*/' | sed -E "s#^$appdir##; s#/page\.(tsx|ts|jsx|js|mdx)\$##; s#/\([^)]*\)##g" | sed "s#^#$live#")
 urls=$(printf '%s\n' $urls $live/ $static | sed -E 's#/$##' | sort -u)
 bad=0; n=0
 for u in $urls; do

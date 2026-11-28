@@ -18,7 +18,12 @@ if [ -n "$staged" ]; then
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" || { echo "FAIL commit"; exit 1; }
 else
-  echo "nothing new to commit: shipping the commit made by an earlier run"  # e.g. the push failed last time
+  # resume after a failed push: the earlier commit must touch only the named paths
+  git fetch -q origin main
+  made=$(git diff --no-renames --name-only origin/main..HEAD | sort -u)
+  named=$(git diff --no-renames --name-only origin/main..HEAD -- "$@" | sort -u)
+  [ -n "$made" ] && [ "$made" = "$named" ] || { echo "FAIL nothing staged, and the existing commit is not the named paths ($made)"; exit 1; }
+  echo "nothing new to commit: shipping the commit made by an earlier run"
 fi
 sha=$(git rev-parse --short HEAD); br=$branch
 git fetch -q origin main
@@ -27,6 +32,9 @@ ahead=$(git rev-list --count origin/main..HEAD)
 [ "$(git -C "$clone" branch --show-current)" = main ] || { echo "FAIL clone not on main"; exit 1; }
 [ -z "$(git -C "$clone" status --porcelain --untracked-files=no)" ] || { echo "FAIL clone dirty"; exit 1; }
 git -C "$clone" fetch -q origin && git -C "$clone" merge -q --ff-only origin/main && git -C "$clone" merge -q --ff-only "$br" || { echo "FAIL merge"; exit 1; }
+# push exactly this one commit: local main may not carry anything else (e.g. commits made after a failed push)
+[ "$(git -C "$clone" rev-parse main)" = "$(git rev-parse HEAD)" ] && [ "$(git -C "$clone" rev-list --count origin/main..main)" = 1 ] \
+  || { echo "FAIL local main is not exactly origin/main + this commit; push by hand after review"; exit 1; }
 git -C "$clone" push -q origin main || { echo "FAIL push"; exit 1; }
 echo "SHIPPED $repo $sha"
 # keep the worktree when anything is left in it (drafts, source art, ignored files other than build output)

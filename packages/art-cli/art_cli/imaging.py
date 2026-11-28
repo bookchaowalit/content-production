@@ -114,8 +114,9 @@ def cutout(path: str):
     from PIL import Image
 
     src = _open(path)
-    if src.mode == "RGBA" and src.getextrema()[3][0] < 250:  # already transparent: keep it
-        im = src
+    rgba = src.convert("RGBA") if src.mode in ("RGBA", "LA", "PA") or "transparency" in src.info else None
+    if rgba is not None and rgba.getchannel("A").getextrema()[0] < 250:  # already transparent (RGBA, LA, P+tRNS): keep it
+        im = rgba
     else:
         CACHE.mkdir(parents=True, exist_ok=True)
         cached = CACHE / f"cutout-{_digest(path)}.png"
