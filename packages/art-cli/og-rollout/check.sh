@@ -9,9 +9,12 @@ step() { echo "== $1" >>$log; shift; "$@" >>$log 2>&1; rc=$?; [ $rc -eq 0 ] || {
 export NEXT_PUBLIC_SITE_URL=$live
 for s in test lint typecheck; do jq -e ".scripts.$s" package.json >/dev/null && step "$s" npm run -s $s; done
 step build npm run -s build
+curl -s -o /dev/null -m 2 localhost:$port && { echo "FAIL port $port is already serving something; pick a free port"; exit 1; }
 npx next start -p $port >>$log 2>&1 & pid=$!
 for i in $(seq 1 30); do curl -s -o /dev/null localhost:$port && break; sleep 1; done
-urls=$(curl -s localhost:$port/sitemap.xml | grep -oE '<loc>[^<]+' | sed 's/<loc>//' | head -60)
+kill -0 $pid 2>/dev/null || { echo "FAIL next start exited (see $log)"; exit 1; }
+# every sitemap URL (dynamic routes appear there) plus every static page.tsx
+urls=$(curl -s localhost:$port/sitemap.xml | grep -oE '<loc>[^<]+' | sed 's/<loc>//')
 appdir=app; [ -d src/app ] && appdir=src/app
 static=$(find $appdir -name 'page.tsx' -o -name 'page.ts' -o -name 'page.mdx' | grep -v '\[' | sed -E "s#^$appdir##; s#/page\.(tsx|ts|mdx)\$##; s#/\([^)]*\)##g" | sed "s#^#$live#")
 urls=$(printf '%s\n' $urls $live/ $static | sed -E 's#/$##' | sort -u)

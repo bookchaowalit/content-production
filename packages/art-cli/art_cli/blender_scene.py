@@ -48,11 +48,14 @@ def import_model(path: str) -> list:
         bpy.ops.import_curve.svg(filepath=path)
     elif ext == ".blend":
         with bpy.data.libraries.load(path) as (src, dst):
+            dst.collections = list(src.collections)
             dst.objects = list(src.objects)
+        # objects only come with their collections when those are loaded too; a collection hidden from
+        # render hides everything in it, nested collections included
+        hidden = {o for c in dst.collections if c is not None and c.hide_render for o in c.all_objects}
         for o in dst.objects:
             # keep the file's own render visibility: hidden helpers, rigs and collections stay out
-            if o is not None and o.type not in ("CAMERA", "LIGHT") and not o.hide_render \
-                    and not any(c.hide_render for c in o.users_collection):
+            if o is not None and o.type not in ("CAMERA", "LIGHT") and not o.hide_render and o not in hidden:
                 scene.collection.objects.link(o)
     else:
         raise SystemExit(f"unsupported model type {ext}")

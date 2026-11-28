@@ -167,3 +167,21 @@ def test_footer_is_measured_and_stripped_for_contrast():
 def test_gateway_calls_do_not_follow_redirects():
     handler = cli._NoRedirect()
     assert handler.redirect_request(None, None, 302, "Found", {}, "https://elsewhere.example/") is None
+
+
+def test_card_logo_sits_top_right_inside_the_canvas(tmp_path):
+    import re
+
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (8, 8), (255, 0, 0, 255)).save(logo)
+    svg = T.card({"title": "Hi", "logo": str(logo)}, T.load_brand(None), 1200, 630).svg
+    x, y = (float(v) for v in re.search(r'<image x="([\d.]+)" y="([\d.]+)"', svg).groups())
+    assert 600 < x < 1200 and 0 < y < 630 / 2
+
+
+def test_check_finds_files_of_a_report_with_relative_or_moved_paths(tmp_path, capsys):
+    (tmp_path / "a.png").write_bytes(b"x")
+    (tmp_path / "report.json").write_text(json.dumps([{"file": "elsewhere/a.png", "size": "1x1", "warnings": []}]))
+    cli.cmd_check(type("A", (), {"files": [str(tmp_path)]})())
+    out = capsys.readouterr().out
+    assert out.startswith("OK") and "(missing)" not in out

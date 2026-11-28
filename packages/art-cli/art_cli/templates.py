@@ -262,11 +262,11 @@ def footer(d: dict, b: dict, W: int, H: int, u: float, color: str, pad: float,
     return svg, Box("footer", left, base - size, w, size * 1.3, color, size)
 
 
-def logo(d: dict, pad: float, u: float) -> str:
+def logo(d: dict, x: float, y: float, u: float) -> str:
     if not d.get("logo"):
         return ""
     s = u * 0.09
-    return f'<image x="{pad:.1f}" y="{pad:.1f}" width="{s:.1f}" height="{s:.1f}" preserveAspectRatio="xMinYMin meet" xlink:href="{data_uri(d["logo"])}"/>'
+    return f'<image x="{x:.1f}" y="{y:.1f}" width="{s:.1f}" height="{s:.1f}" preserveAspectRatio="xMinYMin meet" xlink:href="{data_uri(d["logo"])}"/>'
 
 
 # ------------------------------------------------------------------ layouts
@@ -289,7 +289,7 @@ def poster(d: dict, b: dict, W: int, H: int) -> Layout:
         parts.append(f'<rect x="0" y="{H - sh:.1f}" width="{W}" height="{sh:.1f}" fill="url(#scrim)"/>')
     for bx in boxes:
         bx.y += y0
-    parts.append(logo(d, pad, u))
+    parts.append(logo(d, pad, pad, u))
     parts.append(f'<g id="txt" transform="translate(0 {y0:.1f})">{txt}</g>')
     fsvg, fbox = footer(d, b, W, H, u, c["muted"], pad)
     parts.append(fsvg)
@@ -344,7 +344,7 @@ def card(d: dict, b: dict, W: int, H: int) -> Layout:
     y0 = max(pad * 1.6, (H - used) / 2)
     for bx in boxes:
         bx.y += y0
-    parts.append(logo(d, W - pad - u * 0.09, u) if d.get("logo") else "")
+    parts.append(logo(d, W - pad - u * 0.09, pad, u) if d.get("logo") else "")
     parts.append(f'<g id="txt" transform="translate(0 {y0:.1f})">{txt}</g>')
     fsvg, fbox = footer(d, b, W, H, u, c["muted"], pad)
     parts.append(fsvg)

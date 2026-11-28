@@ -224,6 +224,16 @@ def cmd_text(a: argparse.Namespace) -> None:
     sf = T.fit(a.subtitle, a.font, False, max_w, 2, a.sub_size or round(ts * 0.5), round(W * 0.022)) if a.subtitle else None
     ss = sf.size if sf else 0
     block = ts * 1.2 * len(tf.lines) + (ss * 1.4 * len(sf.lines) + ss * 0.4 if sf else 0)
+    room = H - pad * 2
+    while block > room and ts > max(8, round(W * 0.02)):  # too tall for the image: shrink both lines together
+        k = max(0.5, room / block) * 0.98
+        tf = T.fit(a.title, a.font, True, max_w, 2, max(8, int(ts * k)), max(8, int(ts * k * 0.6)))
+        ts = tf.size
+        sf = T.fit(a.subtitle, a.font, False, max_w, 2, max(6, int(ss * k)), max(6, int(ss * k * 0.6))) if a.subtitle else None
+        ss = sf.size if sf else 0
+        block = ts * 1.2 * len(tf.lines) + (ss * 1.4 * len(sf.lines) + ss * 0.4 if sf else 0)
+    if block > room:
+        print(f"WARN text block {block:.0f}px is taller than the image room {room:.0f}px (shorten it)")
     if a.pos == "top":
         y0 = pad + ts
     elif a.pos == "center":
@@ -344,7 +354,7 @@ def render_job(job: dict, brand_name: str | None, out: Path, base: Path, taken: 
         kb = png.stat().st_size // 1024
         if kb > 5000:
             warn.append(f"file {kb} KB > 5 MB")
-        results.append({"file": str(png), "template": job.get("template", "poster"), "size": f"{W}x{H}", "kb": kb, "warnings": warn})
+        results.append({"file": str(png.resolve()), "template": job.get("template", "poster"), "size": f"{W}x{H}", "kb": kb, "warnings": warn})
     return results
 
 
@@ -430,8 +440,11 @@ def cmd_check(a: argparse.Namespace) -> None:
         rep = p / "report.json" if p.is_dir() else None
         if rep and rep.exists():
             for r in json.loads(rep.read_text()):
-                ok = Path(r["file"]).exists()
-                print(("OK  " if ok and not r["warnings"] else "WARN"), Path(r["file"]).name, r["size"], *r["warnings"], "" if ok else "(missing)")
+                fp = Path(r["file"])
+                if not fp.exists():  # report written with a relative path, or the folder was moved
+                    fp = p / fp.name
+                ok = fp.exists()
+                print(("OK  " if ok and not r["warnings"] else "WARN"), fp.name, r["size"], *r["warnings"], "" if ok else "(missing)")
             continue
         im = Image.open(p)
         kb = p.stat().st_size // 1024

@@ -42,9 +42,27 @@ if not og:
 ind = og.group(1)
 if re.search(r"^\s*twitter: \{\s*$", t, re.MULTILINE):
     fail("multi-line twitter block")
-tw = re.search(r"^\s*twitter: (\{ (.*) \}|[\w.]+),\n", t, re.MULTILINE)
-if tw and tw.group(2) is None:
-    fail(f"twitter is a reference ({tw.group(1)})")
+twitter_lines = re.findall(r"^\s*twitter:.*$", t, re.MULTILINE)
+tw = re.search(r"^\s*twitter: \{ (.*) \},\n", t, re.MULTILINE)
+if len(twitter_lines) > 1 or (twitter_lines and not tw):
+    fail(f"twitter is not one single-line object literal: {twitter_lines[0].strip()}")
+kept: list[str] = []
+if tw:
+    # keep only simple `key` / `key: value` entries; drop the text and image fields the card supplies
+    for entry in (e.strip() for e in tw.group(1).split(",")):
+        m = re.fullmatch(r"(\w+)(\s*:\s*(\"[^\"]*\"|'[^']*'|`[^`]*`|[\w.]+))?", entry)
+        if not m:
+            fail(f"twitter entry it cannot read safely: {entry}")
+        if m.group(1) not in ("card", "title", "description", "images"):
+            kept.append(entry)
+imports = list(re.finditer(r"^import .*;\n", t, re.MULTILINE))
+if not imports:
+    fail("no single-line import statements")
+if not re.search(r"^export const metadata", t, re.MULTILINE):
+    fail("no `export const metadata`")
+test_file = wt / "tests/og.test.ts"
+if test_file.exists():
+    fail("tests/og.test.ts already exists; merge the social-card test into it by hand")
 
 lib.parent.mkdir(exist_ok=True)
 lib.write_text(f"""/** Shared 1200x630 social card (public/og.png, made with the `art` CLI card template). */
@@ -66,14 +84,10 @@ export function socialCard(origin: string) {{
 """)
 
 # import after the last import line; the constant right before `export const metadata`
-imports = list(re.finditer(r"^import .*;\n", t, re.MULTILINE))
-if not imports:
-    fail("no import lines")
 at = imports[-1].end()
 t = t[:at] + 'import { socialCard } from "@/lib/social-card";\n' + t[at:]
 meta = re.search(r"^export const metadata", t, re.MULTILINE)
-if not meta:
-    fail("no `export const metadata`")
+assert meta
 t = (
     t[: meta.start()]
     + f"const SOCIAL_CARD = socialCard({origin});\n\n"
@@ -81,24 +95,15 @@ t = (
 )
 
 og = re.search(r"^(\s*)openGraph: \{ (.*) \},\n", t, re.MULTILINE)
+assert og
 og_line = f"{ind}openGraph: {{ {og.group(2)}, ...SOCIAL_CARD.openGraph }},\n"
-tw = re.search(r"^\s*twitter: (\{ (.*) \}|[\w.]+),\n", t, re.MULTILINE)
+tw_line = f"{ind}twitter: {{ {', '.join(kept)}, ...SOCIAL_CARD.twitter }},\n" if kept else f"{ind}twitter: SOCIAL_CARD.twitter,\n"
+tw = re.search(r"^\s*twitter: \{ (.*) \},\n", t, re.MULTILINE)
 if tw:
-    rest = tw.group(2)
-    for k in ("card", "title", "description", "images"):
-        rest = re.sub(
-            rf'(?<![\w.]){k}(: ("[^"]*"|`[^`]*`|\[[^\]]*\]|[\w.]+))?,?\s*', "", rest
-        )
-    rest = rest.strip().rstrip(",").strip()
-    tw_line = (
-        f"{ind}twitter: {{ {rest}, ...SOCIAL_CARD.twitter }},\n"
-        if rest
-        else f"{ind}twitter: SOCIAL_CARD.twitter,\n"
-    )
     t = t.replace(tw.group(0), tw_line)
     t = t.replace(og.group(0), og_line)
 else:
-    t = t.replace(og.group(0), og_line + f"{ind}twitter: SOCIAL_CARD.twitter,\n")
+    t = t.replace(og.group(0), og_line + tw_line)
 lay.write_text(t)
 
 fonts = re.search(r'import \{ ([^}]+) \} from "next/font/google"', t)

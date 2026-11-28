@@ -64,3 +64,28 @@ def test_refuses_layout_without_root_open_graph(tmp_path: pathlib.Path) -> None:
     assert res.returncode == 2
     assert "MANUAL" in res.stdout
     assert not (tmp_path / "lib/social-card.ts").exists()
+
+
+def test_keeps_single_quoted_entries_and_drops_their_text(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace('creator: "@demo" }', "creator: '@demo', site: '@demo' }").replace(
+        "title, description, creator", "title: 'Hello', description, creator"
+    )
+    assert run(tmp_path, layout).returncode == 0
+    assert "twitter: { creator: '@demo', site: '@demo', ...SOCIAL_CARD.twitter }," in (tmp_path / "app/layout.tsx").read_text()
+
+
+def test_refuses_twitter_it_cannot_read_and_writes_nothing(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace('twitter: { card: "summary", title, description, creator: "@demo" },', "twitter: makeTwitter(),")
+    res = run(tmp_path, layout)
+    assert res.returncode == 2
+    assert not (tmp_path / "lib/social-card.ts").exists()
+    assert (tmp_path / "app/layout.tsx").read_text() == layout
+
+
+def test_refuses_to_overwrite_an_existing_og_test(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/og.test.ts").write_text("// mine\n")
+    res = run(tmp_path, LAYOUT)
+    assert res.returncode == 2
+    assert (tmp_path / "tests/og.test.ts").read_text() == "// mine\n"
+    assert not (tmp_path / "lib/social-card.ts").exists()
