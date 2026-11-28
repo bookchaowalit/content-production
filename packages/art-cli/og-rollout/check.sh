@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# usage: check.sh <worktree> <live-url> <port>
+set -uo pipefail
+wt=$1; live=${2%/}; port=$3; repo=$(basename "$wt")
+log_dir=${OG_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/og-rollout}; mkdir -p "$log_dir"; log=$log_dir/$repo.log
+cd "$wt" || exit 1
+step() { echo "== $1" >>$log; shift; "$@" >>$log 2>&1; rc=$?; [ $rc -eq 0 ] || { echo "FAIL $repo at: $*" ; tail -30 $log; exit 1; }; }
+[ -d node_modules ] || step "npm ci" npm ci --no-audit --no-fund --prefer-offline
+export NEXT_PUBLIC_SITE_URL=$live
+for s in test lint typecheck; do jq -e ".scripts.$s" package.json >/dev/null && step "$s" npm run -s $s; done
+step build npm run -s build
+npx next start -p $port >>$log 2>&1 & pid=$!
+for i in $(seq 1 30); do curl -s -o /dev/null localhost:$port && break; sleep 1; done
+urls=$(curl -s localhost:$port/sitemap.xml | grep -oE '<loc>[^<]+' | sed 's/<loc>//' | head -60)
+appdir=app; [ -d src/app ] && appdir=src/app
+static=$(find $appdir -name 'page.tsx' -o -name 'page.ts' -o -name 'page.mdx' | grep -v '\[' | sed -E "s#^$appdir##; s#/page\.(tsx|ts|mdx)\$##; s#/\([^)]*\)##g" | sed "s#^#$live#")
+urls=$(printf '%s\n' $urls $live/ $static | sed -E 's#/$##' | sort -u)
+bad=0; n=0
+for u in $urls; do
+  path=${u#$live}; path=${path:-/}; html=$(curl -sL "localhost:$port${path:-/}")
+  n=$((n+1))
+  echo "$html" | grep -q "property=\"og:image\" content=\"$live/og.png\"" && echo "$html" | grep -q 'name="twitter:card" content="summary_large_image"' && echo "$html" | grep -q "name=\"twitter:image\" content=\"$live/og.png\"" || { bad=$((bad+1)); echo "MISSING og on ${path:-/}"; }
+  ogt=$(echo "$html" | grep -oE 'property="og:title" content="[^"]*"' | head -1 | sed 's/.*content="//; s/"$//')
+  twt=$(echo "$html" | grep -oE 'name="twitter:title" content="[^"]*"' | head -1 | sed 's/.*content="//; s/"$//')
+  [ -z "$twt" ] || [ "$twt" = "$ogt" ] || { bad=$((bad+1)); echo "X title differs from og:title on ${path:-/}: '$twt' vs '$ogt'"; }
+done
+ct=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' localhost:$port/og.png)
+kill $pid 2>/dev/null; wait $pid 2>/dev/null
+echo "CHECK $repo pages=$n bad=$bad og.png=$ct"
+[ $bad -eq 0 ] && [[ $ct == "200 image/png" ]]

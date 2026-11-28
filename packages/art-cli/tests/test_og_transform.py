@@ -1,0 +1,66 @@
+"""og-rollout/transform.py edits a Next.js root layout safely or refuses."""
+
+import pathlib
+import subprocess
+import sys
+
+SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "og-rollout" / "transform.py"
+
+LAYOUT = """import type { Metadata } from "next";
+import { Inter } from "next/font/google";
+
+const inter = Inter({ subsets: ["latin"] });
+
+export const metadata: Metadata = {
+  metadataBase: new URL("https://demo.example.com"),
+  openGraph: { type: "website", title, description, siteName: "Demo" },
+  twitter: { card: "summary", title, description, creator: "@demo" },
+};
+"""
+
+
+def run(tmp_path: pathlib.Path, layout: str) -> subprocess.CompletedProcess[str]:
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app/layout.tsx").write_text(layout)
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), str(tmp_path), "Demo card"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_spreads_card_and_drops_root_twitter_text(tmp_path: pathlib.Path) -> None:
+    res = run(tmp_path, LAYOUT)
+    assert res.returncode == 0, res.stdout + res.stderr
+    out = (tmp_path / "app/layout.tsx").read_text()
+    assert 'import { socialCard } from "@/lib/social-card";' in out
+    assert 'const SOCIAL_CARD = socialCard("https://demo.example.com");' in out
+    assert 'siteName: "Demo", ...SOCIAL_CARD.openGraph }' in out
+    assert 'twitter: { creator: "@demo", ...SOCIAL_CARD.twitter },' in out
+    assert 'card: "summary"' not in out
+    assert "title, description, creator" not in out
+    assert 'alt: "Demo card"' in (tmp_path / "lib/social-card.ts").read_text()
+    test = (tmp_path / "tests/og.test.ts").read_text()
+    assert 'vi.mock("next/font/google"' in test
+    assert 'not.toHaveProperty("title")' in test
+
+
+def test_adds_twitter_when_missing(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace(
+        '  twitter: { card: "summary", title, description, creator: "@demo" },\n', ""
+    )
+    assert run(tmp_path, layout).returncode == 0
+    assert (
+        "  twitter: SOCIAL_CARD.twitter,\n" in (tmp_path / "app/layout.tsx").read_text()
+    )
+
+
+def test_refuses_layout_without_root_open_graph(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace(
+        '  openGraph: { type: "website", title, description, siteName: "Demo" },\n', ""
+    )
+    res = run(tmp_path, layout)
+    assert res.returncode == 2
+    assert "MANUAL" in res.stdout
+    assert not (tmp_path / "lib/social-card.ts").exists()

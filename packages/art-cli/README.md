@@ -40,6 +40,11 @@ Runtimes found on `PATH`: `resvg` (required for templates), `blender` and `ffmpe
   over a shadow-catcher floor, fits the camera to width and height, renders RGBA on CUDA with GPU
   denoising, then composites the background. Logos use the Standard view so brand colours stay exact.
 
+## Site social cards
+
+`og-rollout/` holds the scripts that put `public/og.png` cards on Next.js sites, plus the rules learned in
+the first rollout (see its README).
+
 ## Test
 
 ```bash
