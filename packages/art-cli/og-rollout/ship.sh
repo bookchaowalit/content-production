@@ -33,9 +33,11 @@ ahead=$(git rev-list --count origin/main..HEAD)
 [ -z "$(git -C "$clone" status --porcelain --untracked-files=no)" ] || { echo "FAIL clone dirty"; exit 1; }
 git -C "$clone" fetch -q origin && git -C "$clone" merge -q --ff-only origin/main && git -C "$clone" merge -q --ff-only "$br" || { echo "FAIL merge"; exit 1; }
 # push exactly this one commit: local main may not carry anything else (e.g. commits made after a failed push)
-[ "$(git -C "$clone" rev-parse main)" = "$(git rev-parse HEAD)" ] && [ "$(git -C "$clone" rev-list --count origin/main..main)" = 1 ] \
+full=$(git rev-parse HEAD)
+[ "$(git -C "$clone" rev-parse main)" = "$full" ] && [ "$(git -C "$clone" rev-list --count origin/main.."$full")" = 1 ] \
   || { echo "FAIL local main is not exactly origin/main + this commit; push by hand after review"; exit 1; }
-git -C "$clone" push -q origin main || { echo "FAIL push"; exit 1; }
+# push the checked SHA, not the name main: another session may move local main between check and push
+git -C "$clone" push -q origin "$full:refs/heads/main" || { echo "FAIL push"; exit 1; }
 echo "SHIPPED $repo $sha"
 # keep the worktree when anything is left in it (drafts, source art, ignored files other than build output)
 left=$(git status --porcelain --ignored | grep -vE '^!! (node_modules/|\.next/|next-env\.d\.ts$|tsconfig\.tsbuildinfo$|coverage/|\.vercel/)')

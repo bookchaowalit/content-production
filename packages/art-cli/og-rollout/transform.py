@@ -108,7 +108,7 @@ export function isShareableOrigin(url: string): boolean {{
 export function socialCard(origin: string) {{
   return isShareableOrigin(origin)
     ? {{ openGraph: {{ images: [OG_IMAGE] }}, twitter: {{ card: "summary_large_image" as const, images: [{{ url: OG_IMAGE.url, alt: OG_IMAGE.alt }}] }} }}
-    : {{ openGraph: {{}}, twitter: {{ card: "summary" as const }} }};
+    : {{ openGraph: {{ images: [] }}, twitter: {{ card: "summary" as const, images: [] }} }};  // clear any image the layout already had
 }}
 """)
 
@@ -178,7 +178,7 @@ describe("social card", () => {
       twitter: { card: "summary_large_image", images: [{ url: "/og.png", alt: OG_IMAGE.alt }] },
     });
     expect(OG_IMAGE.alt.length).toBeGreaterThan(0);
-    expect(socialCard("http://localhost:3000")).toEqual({ openGraph: {}, twitter: { card: "summary" } });
+    expect(socialCard("http://localhost:3000")).toEqual({ openGraph: { images: [] }, twitter: { card: "summary", images: [] } });
   });
 
   it("puts the card on the root metadata that every page inherits", () => {

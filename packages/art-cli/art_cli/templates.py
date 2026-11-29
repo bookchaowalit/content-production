@@ -404,7 +404,7 @@ def poster(d: dict, b: dict, W: int, H: int) -> Layout:
     et, er, eb, el = edges(d, pad)
     max_w = (W - el - er) if W <= H * 1.2 else min(W * 0.62, W - el - er)
     txt, boxes, used = text_block(d, b, el, 0, max_w, H - et - eb, u, c["fg"], c["muted"], c["accent"], 0.105 if W <= H * 1.2 else 0.095)
-    y0 = H - eb - used - (u * 0.04 if d.get("footer", b.get("footer")) else 0)
+    y0 = H - eb - used - (u * 0.04 if d.get("footer", b.get("footer")) or d.get("_slide") else 0)
     sh = min(H, H - y0 + pad + H * 0.18)
     if d.get("image"):
         parts.append(f'<rect x="0" y="{H - sh:.1f}" width="{W}" height="{sh:.1f}" fill="url(#scrim)"/>')
@@ -439,8 +439,8 @@ def split(d: dict, b: dict, W: int, H: int) -> Layout:
         parts.append(bg_image(image_uri(d, img_box[2], img_box[3]), *img_box))
     else:
         parts.append(f'<rect x="{img_box[0]}" y="{img_box[1]}" width="{img_box[2]}" height="{img_box[3]}" fill="{c["bg"]}"/>')
-    if d.get("footer", b.get("footer")):
-        th -= u * 0.024 * 1.3 + u * 0.03  # keep the footer line (bottom of the panel) clear of the text
+    if d.get("footer", b.get("footer")) or d.get("_slide"):
+        th -= u * 0.026 * 1.3 + u * 0.03  # keep the footer / slide-number line (bottom of the panel) clear of the text
     if d.get("logo"):
         # logo heads the text panel (on the panel colour, never over the photo); text moves down below it
         parts.append(logo(d, tx, ty, u))
@@ -472,7 +472,7 @@ def card(d: dict, b: dict, W: int, H: int) -> Layout:
              f'<circle cx="{W * 0.92:.1f}" cy="{H * 0.1:.1f}" r="{u * 0.32:.1f}" fill="{c["accent"]}" opacity="0.12"/>',
              f'<rect x="{edges(d, pad)[3]:.1f}" y="{edges(d, pad)[0]:.1f}" width="{u * 0.012:.1f}" height="{u * 0.12:.1f}" fill="{c["accent"]}"/>']
     et, er, eb, el = edges(d, pad)
-    room = H - et - eb - (u * 0.05 if d.get("footer", b.get("footer")) else 0)
+    room = H - et - eb - (u * 0.05 if d.get("footer", b.get("footer")) or d.get("_slide") else 0)
     tw = W - el - er if W <= H * 1.2 else min(W * 0.7, W - el - er)
     txt, boxes, used = text_block(d, b, el, 0, tw, room, u, c["fg"], c["muted"], c["accent"], 0.12)
     warns = [f"text block {used:.0f}px is taller than the card {room:.0f}px (shorten the copy)"] if used > room else []

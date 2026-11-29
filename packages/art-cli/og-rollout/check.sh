@@ -44,6 +44,8 @@ for u in $urls; do
   grep -q "property=\"og:image\" content=\"$live/og.png\"" <<<"$html" && grep -q 'name="twitter:card" content="summary_large_image"' <<<"$html" && grep -q "name=\"twitter:image\" content=\"$live/og.png\"" <<<"$html" || { bad=$((bad+1)); echo "MISSING og on ${path:-/}"; }
   ogt=$(grep -oE 'property="og:title" content="[^"]*"' <<<"$html" | head -1 | sed 's/.*content="//; s/"$//')
   twt=$(grep -oE 'name="twitter:title" content="[^"]*"' <<<"$html" | head -1 | sed 's/.*content="//; s/"$//')
+  # og:title must be there; X falls back to it when the page sets no twitter:title
+  [ -n "$ogt" ] || { bad=$((bad+1)); echo "NO og:title on ${path:-/}"; continue; }
   [ -z "$twt" ] || [ "$twt" = "$ogt" ] || { bad=$((bad+1)); echo "X title differs from og:title on ${path:-/}: '$twt' vs '$ogt'"; }
 done
 ct=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' localhost:$port/og.png)

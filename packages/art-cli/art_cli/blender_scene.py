@@ -56,14 +56,15 @@ def import_model(path: str) -> list:
             raise SystemExit(f"{path}: no scene to render")
         src_scene = dst.scenes[0]
 
-        def walk(coll, hidden):  # a collection hidden from render hides everything under it
-            hidden = hidden or coll.hide_render
-            for o in coll.objects:
+        def walk(lc, hidden):  # a collection excluded from the view layer or hidden from render hides all under it
+            hidden = hidden or lc.exclude or lc.collection.hide_render
+            for o in lc.collection.objects:
                 yield o, hidden
-            for c in coll.children:
+            for c in lc.children:
                 yield from walk(c, hidden)
 
-        keep = {o for o, hid in walk(src_scene.collection, False)
+        layer = next((v for v in src_scene.view_layers if v.use), src_scene.view_layers[0])
+        keep = {o for o, hid in walk(layer.layer_collection, False)
                 if not hid and not o.hide_render and o.type not in ("CAMERA", "LIGHT")}
         for o in keep:
             scene.collection.objects.link(o)
@@ -130,10 +131,16 @@ else:
 bpy.context.view_layer.update()
 
 # ------------------------------------------------------------------ normalise: centre, floor at z=0, max size 2
-geo = [o for o in objs if o.type in ("MESH", "CURVE", "FONT", "SURFACE", "META")]
-if not geo:
+# bounds from the evaluated scene, so collection instances (an Empty showing a linked collection) count too
+GEO = ("MESH", "CURVE", "FONT", "SURFACE", "META", "CURVES", "POINTCLOUD", "VOLUME")
+mine = {o.name for o in objs}
+pts = []
+for inst in bpy.context.evaluated_depsgraph_get().object_instances:
+    owner = inst.parent.original if inst.is_instance and inst.parent else inst.object.original
+    if inst.object.type in GEO and owner.name in mine:
+        pts += [inst.matrix_world @ Vector(c) for c in inst.object.bound_box]
+if not pts:
     raise SystemExit("model has no visible geometry")
-pts = [o.matrix_world @ Vector(c) for o in geo for c in o.bound_box]
 lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
 hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
 dims = hi - lo

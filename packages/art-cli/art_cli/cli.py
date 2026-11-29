@@ -245,10 +245,10 @@ def _wait_and_save(a: argparse.Namespace, tok: str, job: dict, body: dict) -> No
 
 # ---------------------------------------------------------------- text overlay
 def cmd_text(a: argparse.Namespace) -> None:
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     src = Path(a.image)
-    im = Image.open(src)
+    im = ImageOps.exif_transpose(Image.open(src))  # phone photos: upright before measuring and re-encoding
     W, H = im.size
     from .imaging import to_uri
 

@@ -201,3 +201,23 @@ def test_stored_token_is_only_for_the_default_gateway(monkeypatch):
     monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: pytest.fail("must not read Infisical"))
     with pytest.raises(SystemExit, match="set CLAUDE_ART_TOKEN"):
         cli.gateway_token()
+
+
+def test_split_text_stays_clear_of_the_slide_number(photo):
+    d = {"title": "หัวข้อยาวพอสมควรสำหรับการทดสอบเลขสไลด์", "subtitle": "คำอธิบายรองที่ยาวพอสมควร", "cta": "สมัคร",
+         "image": photo, "_slide": (0, 3), "_inset": insets("tiktok", 1080, 1920)}
+    lay = T.split(d, BRAND, 1080, 1920)
+    pg = next(b for b in lay.boxes if b.role == "page")
+    assert all(b.y + b.h <= pg.y for b in lay.boxes if b.role not in ("page", "footer"))
+
+
+@pytest.mark.skipif(not shutil.which("resvg"), reason="resvg not installed")
+def test_art_text_turns_phone_photos_upright(tmp_path, monkeypatch):
+    src = tmp_path / "phone.jpg"
+    exif = Image.Exif()
+    exif[0x0112] = 6  # rotate 90 CW on display
+    Image.new("RGB", (400, 200), (40, 40, 40)).save(src, exif=exif)
+    out = tmp_path / "out.png"
+    monkeypatch.setattr("sys.argv", ["art", "text", str(src), "--title", "x", "-o", str(out)])
+    cli.main()
+    assert Image.open(out).size == (200, 400)
