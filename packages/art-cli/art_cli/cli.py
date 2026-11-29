@@ -34,7 +34,8 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-GATEWAY = os.environ.get("ART_GATEWAY_URL", "https://api.bookchaowalit.com")
+DEFAULT_GATEWAY = "https://api.bookchaowalit.com"
+GATEWAY = os.environ.get("ART_GATEWAY_URL", DEFAULT_GATEWAY)
 MODELS = {"sd-turbo": "stabilityai/sd-turbo", "sdxl-turbo": "stabilityai/sdxl-turbo"}
 
 
@@ -106,6 +107,9 @@ def gateway_token() -> str:
     tok = os.environ.get("CLAUDE_ART_TOKEN", "").strip()
     if tok:
         return tok
+    if _gateway_base() != DEFAULT_GATEWAY:
+        # the stored token belongs to the production gateway; any other gateway needs its own token
+        sys.exit(f"ART_GATEWAY_URL is not {DEFAULT_GATEWAY}: set CLAUDE_ART_TOKEN for that gateway explicitly")
     pid = subprocess.run(
         ["bash", "-c", "source ~/.config/solo-empire/environment.sh >/dev/null 2>&1; printf %s \"$INFISICAL_PROJECT_ID\""],
         capture_output=True, text=True, check=False).stdout.strip()

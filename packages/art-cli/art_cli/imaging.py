@@ -95,6 +95,8 @@ def crop_to(path: str, w: float, h: float, focus=None, max_side: int = 2400):
 
 def to_uri(im) -> str:
     buf = io.BytesIO()
+    if "transparency" in im.info and im.mode not in ("RGBA", "LA", "P"):  # keyed transparency (RGB/L + tRNS)
+        im = im.convert("RGBA")
     if im.mode in ("RGBA", "LA", "P"):
         im.save(buf, "PNG", optimize=True)
         mime = "image/png"
@@ -145,7 +147,7 @@ def with_shadow(im, blur: float = 0.04, offset: tuple[float, float] = (0.0, 0.03
     shade = Image.new("RGBA", im.size, (0, 0, 0, 255))
     shade.putalpha(alpha)
     layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-    layer.paste(shade, (pad + dx, pad + dy), shade)
+    layer.paste(shade, (pad + dx, pad + dy))  # no mask: shade's alpha already carries the opacity
     canvas = Image.alpha_composite(canvas, layer.filter(ImageFilter.GaussianBlur(r)))
     canvas.alpha_composite(im, (pad, pad))
     return canvas

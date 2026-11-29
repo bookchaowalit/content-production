@@ -161,3 +161,43 @@ def test_cutout_keeps_existing_palette_transparency(tmp_path):
     im.save(p, transparency=0)
     out = imaging.cutout(str(p))  # no rembg call: the picture is already cut out
     assert out.mode == "RGBA" and out.size == (21, 21)
+
+
+def test_lone_asterisks_stay_and_escaped_ones_print():
+    assert T.emphasis("พื้นที่ 3*5 เมตร *ลด* ราคา") == ("พื้นที่ 3*5 เมตร ลด ราคา", {"ลด"})
+    assert T.emphasis(r"ราคา\*พิเศษ")[0] == "ราคา*พิเศษ"
+
+
+def test_thai_ellipsis_cuts_at_a_word_boundary():
+    out = T.clip("รายละเอียดเพิ่มเติมของสินค้า", "Sarabun", 40, 300)
+    assert out.endswith("…") and out[:-1] in ("รายละเอียด", "รายละเอียดเพิ่มเติม")
+
+
+def test_keyed_transparency_png_stays_png():
+    im = Image.new("RGB", (4, 4), (0, 0, 0))
+    im.info["transparency"] = (0, 0, 0)
+    assert imaging.to_uri(im).startswith("data:image/png")
+
+
+def test_compare_items_shrink_to_their_panel():
+    long = ["รายการยาวพอสมควรที่ต้องตัดเป็นสองบรรทัดเมื่อแสดงผลบนสตอรี่"] * 6
+    d = {"title": "x", "left": {"items": long}, "right": {"items": long}, "_inset": insets("story", 1080, 1920)}
+    lay = layouts.compare(d, BRAND, 1080, 1920)
+    label1 = next(b for b in lay.boxes if b.role == "label1")
+    assert max(b.y + b.h for b in lay.boxes if b.role.startswith("side0")) < label1.y
+    assert not [w for w in lay.warnings if "taller" in w]
+
+
+def test_shadow_keeps_its_opacity():
+    im = Image.new("RGBA", (200, 200), (255, 0, 0, 255))
+    out = imaging.with_shadow(im, blur=0.001, offset=(0.0, 0.2), opacity=0.35)
+    alpha = out.getchannel("A").getpixel((out.width // 2, out.height - 8))
+    assert 70 <= alpha <= 100  # about 35 % of 255, not 35 % twice
+
+
+def test_stored_token_is_only_for_the_default_gateway(monkeypatch):
+    monkeypatch.delenv("CLAUDE_ART_TOKEN", raising=False)
+    monkeypatch.setattr(cli, "GATEWAY", "https://staging.example.com")
+    monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: pytest.fail("must not read Infisical"))
+    with pytest.raises(SystemExit, match="set CLAUDE_ART_TOKEN"):
+        cli.gateway_token()

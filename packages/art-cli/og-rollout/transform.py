@@ -67,6 +67,8 @@ if not (s0 <= base.start() < e0) or base.group(1) != ind:
     fail("metadataBase is not a top-level property of `export const metadata`")
 if re.search(r"""^\s*["'](twitter|openGraph|metadataBase)["']\s*:""", blk, re.MULTILINE):
     fail("quoted metadata keys: edit by hand")
+if re.search(r"^[ \t]*\.\.\.", blk, re.MULTILINE):
+    fail("a spread inside the root metadata could replace openGraph or twitter: edit by hand")
 if re.search(r"^\s*twitter: \{\s*$", blk, re.MULTILINE):
     fail("multi-line twitter block")
 twitter_lines = re.findall(r"^\s*twitter:.*$", blk, re.MULTILINE)
@@ -138,18 +140,20 @@ else:
 t = t[:s0] + blk + t[e0:]
 lay.write_text(t)
 
-fonts = re.search(r'import \{ ([^}]+) \} from "next/font/google"', t)
-mock = ""
-if fonts:
+# the test imports app/layout, so every font loader it calls must be mocked (the Next compiler is not there)
+google: list[str] = []
+for m in re.finditer(r"""import\s*\{([^}]+)\}\s*from\s*["']next/font/google["']""", t):
     # `Inter as BrandInter` mocks the export name Inter
-    names = [f.strip().split(" as ")[0].strip() for f in fonts.group(1).split(",") if f.strip()]
-    mock = (
+    google += [f.strip().split(" as ")[0].strip() for f in m.group(1).split(",") if f.strip()]
+mock = ""
+if google:
+    mock += (
         '\nvi.mock("next/font/google", () => ({ '
-        + ", ".join(
-            f'{n}: () => ({{ variable: "font", className: "font" }})' for n in names
-        )
+        + ", ".join(f'{n}: () => ({{ variable: "font", className: "font" }})' for n in dict.fromkeys(google))
         + " }));\n"
     )
+if re.search(r"""from\s*["']next/font/local["']""", t):
+    mock += '\nvi.mock("next/font/local", () => ({ default: () => ({ variable: "font", className: "font" }) }));\n'
 (wt / "tests").mkdir(exist_ok=True)
 (wt / "tests/og.test.ts").write_text(
     """import { describe, expect, it, vi } from "vitest";

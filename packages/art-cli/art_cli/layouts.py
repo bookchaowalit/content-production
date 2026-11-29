@@ -371,14 +371,29 @@ def compare(d: dict, b: dict, W: int, H: int) -> T.Layout:
             iy = cy + u * 0.03
             _, hh = fr.pill(f"label{n}", label, cx + u * 0.03, iy, round(u * 0.032), cw - u * 0.06, tag=True)
             iy += hh + u * 0.03
-            size = round(u * (0.034 if not stacked else 0.05))
-            if len(side.get("items", [])) > 6:
-                fr.warnings.append(f"side {n + 1} shows 6 of {len(side['items'])} items")
-            for m, item in enumerate(side.get("items", [])[:6]):
-                mark = "✓" if n else "•"
-                hh = fr.text(f"side{n}-{m}", f"{mark}  {item}", cx + u * 0.03, iy, cw - u * 0.06, size, lines=2, lh=1.3)
-                iy += hh + size * 0.4
-            if iy > cy + ch:
+            base = u * (0.034 if not stacked else 0.05)
+            mark = "✓" if n else "•"
+            all_items = side.get("items", [])
+            items = all_items[:6]
+            room = cy + ch - iy - u * 0.03
+
+            def block(k: float, its: list, _n=n, _mark=mark, _iy=iy, _cx=cx, _base=base) -> float:
+                size, t = max(8, round(_base * k)), 0.0
+                for m, item in enumerate(its):
+                    t += fr.text(f"side{_n}-{m}", f"{_mark}  {item}", _cx + u * 0.03, _iy + t, cw - u * 0.06, size,
+                                 lines=2, lh=1.3) + size * 0.4
+                return t
+
+            # shrink to fit the panel first; drop items from the end only when the smallest size still overflows
+            k = next((k for k in SCALES if k <= 1.0 and _measure(fr, lambda k=k, its=items: block(k, its)) <= room), None)
+            while k is None and len(items) > 1:
+                items = items[:-1]
+                if _measure(fr, lambda its=items: block(SCALES[-1], its)) <= room:
+                    k = SCALES[-1]
+            k = k or SCALES[-1]
+            if len(items) < len(all_items):
+                fr.warnings.append(f"side {n + 1} shows {len(items)} of {len(all_items)} items")
+            if block(k, items) > room:
                 fr.warnings.append(f"side {n + 1}: items are taller than the panel (fewer or shorter items)")
     # the joint: an arrow for before/after, "VS" otherwise
     jx = fr.x0 + fr.w / 2

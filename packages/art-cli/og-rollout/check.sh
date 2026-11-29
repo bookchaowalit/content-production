@@ -19,7 +19,12 @@ case $smc in 200|404) ;; *) echo "FAIL sitemap.xml answered $smc"; kill -- -$pid
 urls=$([ "$smc" = 200 ] && cat "$smf" | grep -oE '<loc>[^<]+' | sed 's/<loc>//')
 if grep -q '<sitemapindex' "$smf" 2>/dev/null; then  # an index lists child sitemaps: read their pages instead
   kids=$urls; urls=""
-  for k in $kids; do urls="$urls $(curl -s "localhost:$port${k#$live}" | grep -oE '<loc>[^<]+' | sed 's/<loc>//')"; done
+  for k in $kids; do
+    kf=$(mktemp); kc=$(curl -s -o "$kf" -w '%{http_code}' "localhost:$port${k#$live}")
+    # a child sitemap that fails or is not a urlset would silently drop its pages from the check
+    { [ "$kc" = 200 ] && grep -q '<urlset' "$kf"; } || { echo "FAIL child sitemap ${k#$live} answered $kc"; rm -f "$kf"; kill -- -$pid 2>/dev/null; exit 1; }
+    urls="$urls $(grep -oE '<loc>[^<]+' "$kf" | sed 's/<loc>//')"; rm -f "$kf"
+  done
 fi
 appdir=app; [ -d src/app ] && appdir=src/app
 # private folders (_x) and parallel-route slots (@x) are not URLs
@@ -35,9 +40,10 @@ for u in $urls; do
   html=$(cat "$body"); rm -f "$body"
   case $code in 2??) ;; *) n=$((n+1)); bad=$((bad+1)); echo "HTTP $code on ${path:-/}"; continue;; esac
   n=$((n+1))
-  echo "$html" | grep -q "property=\"og:image\" content=\"$live/og.png\"" && echo "$html" | grep -q 'name="twitter:card" content="summary_large_image"' && echo "$html" | grep -q "name=\"twitter:image\" content=\"$live/og.png\"" || { bad=$((bad+1)); echo "MISSING og on ${path:-/}"; }
-  ogt=$(echo "$html" | grep -oE 'property="og:title" content="[^"]*"' | head -1 | sed 's/.*content="//; s/"$//')
-  twt=$(echo "$html" | grep -oE 'name="twitter:title" content="[^"]*"' | head -1 | sed 's/.*content="//; s/"$//')
+  # here-strings, not pipes: with pipefail, grep -q exiting early on a long page would fail the echo
+  grep -q "property=\"og:image\" content=\"$live/og.png\"" <<<"$html" && grep -q 'name="twitter:card" content="summary_large_image"' <<<"$html" && grep -q "name=\"twitter:image\" content=\"$live/og.png\"" <<<"$html" || { bad=$((bad+1)); echo "MISSING og on ${path:-/}"; }
+  ogt=$(grep -oE 'property="og:title" content="[^"]*"' <<<"$html" | head -1 | sed 's/.*content="//; s/"$//')
+  twt=$(grep -oE 'name="twitter:title" content="[^"]*"' <<<"$html" | head -1 | sed 's/.*content="//; s/"$//')
   [ -z "$twt" ] || [ "$twt" = "$ogt" ] || { bad=$((bad+1)); echo "X title differs from og:title on ${path:-/}: '$twt' vs '$ogt'"; }
 done
 ct=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' localhost:$port/og.png)

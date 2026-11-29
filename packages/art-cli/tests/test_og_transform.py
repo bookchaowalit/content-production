@@ -146,3 +146,23 @@ def test_font_alias_mocks_the_export_name(tmp_path: pathlib.Path) -> None:
     assert run(tmp_path, layout).returncode == 0
     test = (tmp_path / "tests/og.test.ts").read_text()
     assert "Inter: () =>" in test and "as BrandInter" not in test
+
+
+def test_refuses_a_spread_in_root_metadata(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace('  twitter: {', "  ...shared,\n  twitter: {")
+    res = run(tmp_path, layout)
+    assert res.returncode == 2 and "spread" in res.stdout
+    assert not (tmp_path / "lib/social-card.ts").exists()
+
+
+def test_mocks_every_font_loader(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace(
+        'import { Inter } from "next/font/google";',
+        "import { Inter } from 'next/font/google';\nimport {\n  Prompt,\n} from \"next/font/google\";\n"
+        'import localFont from "next/font/local";',
+    )
+    assert run(tmp_path, layout).returncode == 0
+    test = (tmp_path / "tests/og.test.ts").read_text()
+    assert "Inter: () =>" in test and "Prompt: () =>" in test
+    assert 'vi.mock("next/font/local", () => ({ default:' in test
+    assert 'expect(socialCard("https://example.com")).toEqual' in test

@@ -20,7 +20,7 @@ SVG/HTML, and it reads one contact sheet plus OK/WARN lines instead of opening e
 Template data keys: `title`, `subtitle`, `eyebrow`, `cta`, `image`, `focus`, `logo`, `footer`; the
 content layouts add their own (`quote/author/role`, `value/label/source`, `items/numbered`,
 `price/unit/old_price/badge`, `left/right/mode`, `date/time/place/qr`, `device/screen/screen_mobile/url`).
-Write `*word*` in a title to colour it with the brand accent. `focus` is `auto` (faces, then detail),
+Write `*word*` in a title to colour it with the brand accent (a lone `*`, as in `3*5`, stays as written; `\*` prints a literal asterisk). `focus` is `auto` (faces, then detail),
 `center`, `top`, `bottom`, `left`, `right` or `x,y` fractions; photos are cut around it.
 
 Sizes: `square`, `portrait`, `story`, `og`, `landscape`, `thumb`, `a4`, platform presets (`reel`,

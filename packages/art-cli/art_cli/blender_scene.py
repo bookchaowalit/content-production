@@ -47,16 +47,27 @@ def import_model(path: str) -> list:
     elif ext == ".svg":
         bpy.ops.import_curve.svg(filepath=path)
     elif ext == ".blend":
+        # load one scene (the one named "Scene", else the first) and render only what it holds: objects kept
+        # in other scenes or in no scene at all (spares, old versions) stay out of the shot and the framing
         with bpy.data.libraries.load(path) as (src, dst):
-            dst.collections = list(src.collections)
-            dst.objects = list(src.objects)
-        # objects only come with their collections when those are loaded too; a collection hidden from
-        # render hides everything in it, nested collections included
-        hidden = {o for c in dst.collections if c is not None and c.hide_render for o in c.all_objects}
-        for o in dst.objects:
-            # keep the file's own render visibility: hidden helpers, rigs and collections stay out
-            if o is not None and o.type not in ("CAMERA", "LIGHT") and not o.hide_render and o not in hidden:
-                scene.collection.objects.link(o)
+            names = list(src.scenes)
+            dst.scenes = ["Scene" if "Scene" in names else names[0]] if names else []
+        if not dst.scenes or dst.scenes[0] is None:
+            raise SystemExit(f"{path}: no scene to render")
+        src_scene = dst.scenes[0]
+
+        def walk(coll, hidden):  # a collection hidden from render hides everything under it
+            hidden = hidden or coll.hide_render
+            for o in coll.objects:
+                yield o, hidden
+            for c in coll.children:
+                yield from walk(c, hidden)
+
+        keep = {o for o, hid in walk(src_scene.collection, False)
+                if not hid and not o.hide_render and o.type not in ("CAMERA", "LIGHT")}
+        for o in keep:
+            scene.collection.objects.link(o)
+        bpy.data.scenes.remove(src_scene)
     else:
         raise SystemExit(f"unsupported model type {ext}")
     new = [o for o in bpy.data.objects if o not in before]

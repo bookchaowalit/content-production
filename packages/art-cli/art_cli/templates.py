@@ -141,9 +141,7 @@ def fit(s: str, family: str, bold: bool, max_w: float, max_lines: int, size_max:
         last = i == len(cut) - 1
         if text_width(line, family, bold, size) <= max_w and not (last and truncated):
             continue
-        while line and text_width(line.rstrip() + "…", family, bold, size) > max_w:
-            line = line[:-1]
-        cut[i] = line.rstrip() + "…"
+        cut[i] = ellipsize(line, family, bold, size, max_w)
         truncated = True
     return Fit(size, cut, shrunk_to_min=True, truncated=truncated)
 
@@ -181,17 +179,23 @@ def data_uri(path: str) -> str:
     return f"data:{mime};base64,{base64.b64encode(p.read_bytes()).decode()}"
 
 
+# *phrase*: the opening * is not glued to a Latin letter or digit (3*5 stays), the phrase does not start or
+# end with a space, and the closing * is not followed by a Latin letter or digit
+_EMPH = re.compile(r"(?<![0-9A-Za-z])\*(?=\S)([^*\x00]*?\S)\*(?![0-9A-Za-z])")
+
+
 def emphasis(s: str) -> tuple[str, set[str]]:
     """'Save *30%* today' -> ('Save 30% today', {'30%'}): text inside *...* gets the accent colour.
     The set holds each marked phrase's space-separated chunks and, for Thai, its words, so a phrase
     that wraps onto two lines stays coloured on both."""
-    marked = re.findall(r"\*([^*]+)\*", s)
+    s = s.replace("\\*", "\x00")  # \* is a literal asterisk
+    marked = _EMPH.findall(s)
     words: set[str] = set()
     for m in marked:
         for chunk in m.split():
             words.add(chunk)
             words.update(t.strip() for t in tokens(chunk) if t.strip())
-    return s.replace("*", ""), words
+    return _EMPH.sub(r"\1", s).replace("\x00", "*"), words
 
 
 def _rich(line: str, words: set[str], accent: str) -> str:
@@ -234,13 +238,27 @@ def pill(label: str, x: float, y: float, size: int, family: str, bg: str, fg: st
     return svg, w, h
 
 
+def ellipsize(line: str, family: str, bold: bool, size: int, max_w: float) -> str:
+    """line + '…' cut back a whole word at a time (newmm for Thai), so no word is split mid-way;
+    a single word wider than the box is cut by grapheme as a last resort."""
+    words = tokens(line)
+    while words and text_width("".join(words).rstrip() + "…", family, bold, size) > max_w:
+        words.pop()
+    if words:
+        return "".join(words).rstrip() + "…"
+    out = line
+    while out and text_width(out + "…", family, bold, size) > max_w:
+        out = out[:-1]
+        while out and out[-1] in "เแโใไ":  # a Thai leading vowel never ends a cut without its consonant
+            out = out[:-1]
+    return out + "…"
+
+
 def clip(label: str, family: str, size: int, max_w: float) -> str:
-    """Shorten a one-line bold label with an ellipsis until it fits max_w."""
+    """Shorten a one-line bold label with an ellipsis, a whole word at a time, until it fits max_w."""
     if text_width(label, family, True, size) <= max_w:
         return label
-    while label and text_width(label.rstrip() + "…", family, True, size) > max_w:
-        label = label[:-1]
-    return label.rstrip() + "…"
+    return ellipsize(label, family, True, size, max_w)
 
 
 def tag(label: str, x: float, y: float, size: int, family: str, bg: str, fg: str,
