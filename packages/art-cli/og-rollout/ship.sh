@@ -5,6 +5,7 @@ clone=$1; shift
 [ $# -gt 0 ] || { echo "usage: ship.sh <clone> <path>... (name the paths to commit)"; exit 2; }
 . "$(dirname "$0")/wt.sh"
 wt_belongs || { echo "FAIL no worktree $wt (run prep.sh)"; exit 1; }
+export GIT_LITERAL_PATHSPECS=1  # app/repos/[id]/page.tsx is a file name, not a glob that also matches app/repos/i/
 cd "$wt" || exit 1
 git add -- "$@" || exit 1
 # the index must hold only the requested paths, and no other tracked file may be modified

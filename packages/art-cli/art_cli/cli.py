@@ -186,10 +186,13 @@ def cmd_final(a: argparse.Namespace) -> None:
         # expected 0 makes it refuse (no charge) when the key is unknown, so nothing new is ever created here
         st, prev = call("POST", "/api/ai/media/requests", tok, {**body, "expected_reserved_usd": 0},
                         {"Idempotency-Key": a.idempotency_key})
-        if st in (200, 201, 202) and prev.get("id"):
-            job = prev
-            print(f"resumed {job['id']} (no new charge)", flush=True)
-    if job is None:
+        if not (st in (200, 201, 202) and prev.get("id")):
+            # never fall through to a new paid job: the key may have expired (the gateway keeps keys ~24 h)
+            sys.exit(f"no job to resume for --idempotency-key {a.idempotency_key} ({st}); nothing was created. "
+                     "Rerun without --idempotency-key to price and create a new job.")
+        job = prev
+        print(f"resumed {job['id']} (no new charge)", flush=True)
+    else:
         job = _create_paid(a, tok, body)
     _wait_and_save(a, tok, job, body)
 

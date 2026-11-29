@@ -181,3 +181,8 @@ def test_refuses_a_root_open_graph_that_already_has_images(tmp_path: pathlib.Pat
     res = run(tmp_path, LAYOUT.replace('siteName: "Demo" }', 'siteName: "Demo", images: ["/old.png"] }'))
     assert res.returncode == 2 and "images" in res.stdout
     assert "SOCIAL_CARD" not in (tmp_path / "app/layout.tsx").read_text()
+
+
+def test_refuses_a_quoted_images_key(tmp_path: pathlib.Path) -> None:
+    res = run(tmp_path, LAYOUT.replace('siteName: "Demo" }', 'siteName: "Demo", "images": ["/old.png"] }'))
+    assert res.returncode == 2

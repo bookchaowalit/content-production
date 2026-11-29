@@ -221,3 +221,17 @@ def test_art_text_turns_phone_photos_upright(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.argv", ["art", "text", str(src), "--title", "x", "-o", str(out)])
     cli.main()
     assert Image.open(out).size == (200, 400)
+
+
+def test_resume_with_an_unknown_key_never_creates_a_paid_job(monkeypatch):
+    import argparse
+
+    calls = []
+    monkeypatch.setattr(cli, "gateway_token", lambda: "t")
+    monkeypatch.setattr(cli, "call", lambda *a, **k: calls.append(a) or (409, {"error": "unknown key"}))
+    monkeypatch.setattr(cli, "_create_paid", lambda *a, **k: pytest.fail("must not create a new paid job"))
+    a = argparse.Namespace(prompt="x", aspect="1:1", res="standard", n=1, bg=None, max_usd=0.25,
+                           idempotency_key="art-old", yes=True, out=None)
+    with pytest.raises(SystemExit, match="nothing was created"):
+        cli.cmd_final(a)
+    assert len(calls) == 1

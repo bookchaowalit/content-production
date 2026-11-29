@@ -69,7 +69,7 @@ if re.search(r"""^\s*["'](twitter|openGraph|metadataBase)["']\s*:""", blk, re.MU
     fail("quoted metadata keys: edit by hand")
 if re.search(r"^\s*(openGraph|twitter)\s+:", blk, re.MULTILINE):
     fail("space before the colon of openGraph/twitter: edit by hand")
-if re.search(r"(^|[{,])\s*images\b", og.group(2)):
+if re.search(r"""(^|[{,])\s*(images\b|["']images["']\s*:)""", og.group(2)):
     fail("the root openGraph already sets images: replace them with the card by hand")
 if "//" in og.group(2) or "/*" in og.group(2):
     fail("a comment inside the root openGraph line: edit by hand")
