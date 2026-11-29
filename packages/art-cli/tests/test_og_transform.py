@@ -175,3 +175,9 @@ def test_refuses_a_spaced_colon_or_a_comment_in_open_graph(tmp_path: pathlib.Pat
     other.mkdir()
     res = run(other, LAYOUT.replace('siteName: "Demo" }', 'siteName: "Demo", /* brand */ }'))
     assert res.returncode == 2 and "comment" in res.stdout
+
+
+def test_refuses_a_root_open_graph_that_already_has_images(tmp_path: pathlib.Path) -> None:
+    res = run(tmp_path, LAYOUT.replace('siteName: "Demo" }', 'siteName: "Demo", images: ["/old.png"] }'))
+    assert res.returncode == 2 and "images" in res.stdout
+    assert "SOCIAL_CARD" not in (tmp_path / "app/layout.tsx").read_text()

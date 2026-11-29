@@ -17,15 +17,37 @@ kill -0 $pid 2>/dev/null || { echo "FAIL next start exited (see $log)"; exit 1; 
 # every sitemap URL (dynamic routes appear there) plus every static page.tsx
 smf=$(mktemp); smc=$(curl -s -m 30 -o "$smf" -w '%{http_code}' localhost:$port/sitemap.xml)
 case $smc in 200|404) ;; *) echo "FAIL sitemap.xml answered $smc"; kill -- -$pid 2>/dev/null; exit 1;; esac
-urls=$([ "$smc" = 200 ] && cat "$smf" | grep -oE '<loc>[^<]+' | sed 's/<loc>//')
-if grep -q '<sitemapindex' "$smf" 2>/dev/null; then  # an index lists child sitemaps: read their pages instead
-  kids=$urls; urls=""
-  for k in $kids; do
-    kf=$(mktemp); kc=$(curl -s -m 30 -o "$kf" -w '%{http_code}' "localhost:$port${k#$live}")
-    # a child sitemap that fails or is not a urlset would silently drop its pages from the check
-    { [ "$kc" = 200 ] && grep -q '<urlset' "$kf"; } || { echo "FAIL child sitemap ${k#$live} answered $kc"; rm -f "$kf"; kill -- -$pid 2>/dev/null; exit 1; }
-    urls="$urls $(grep -oE '<loc>[^<]+' "$kf" | sed 's/<loc>//')"; rm -f "$kf"
-  done
+# a namespace-aware XML read: a 200 that is HTML, or a sitemap with prefixed tags (<sm:loc>), must not pass
+# with an empty page list. Prints the root kind (urlset/sitemapindex) on line 1, then every <loc>.
+sitemap() { python3 -I - "$1" <<'PY'
+import sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except ET.ParseError:
+    sys.exit(1)
+kind = root.tag.rsplit("}", 1)[-1]
+if kind not in ("urlset", "sitemapindex"):
+    sys.exit(1)
+print(kind)
+for el in root.iter():
+    if el.tag.rsplit("}", 1)[-1] == "loc" and (el.text or "").strip():
+        print(el.text.strip())
+PY
+}
+urls=""
+if [ "$smc" = 200 ]; then
+  sm=$(sitemap "$smf") || { echo "FAIL sitemap.xml is not a readable urlset or sitemapindex"; kill -- -$pid 2>/dev/null; exit 1; }
+  urls=$(tail -n +2 <<<"$sm")
+  if [ "$(head -1 <<<"$sm")" = sitemapindex ]; then  # an index lists child sitemaps: read their pages instead
+    kids=$urls; urls=""
+    for k in $kids; do
+      kf=$(mktemp); kc=$(curl -s -m 30 -o "$kf" -w '%{http_code}' "localhost:$port${k#$live}")
+      # a child sitemap that fails or is not a urlset would silently drop its pages from the check
+      ks=$([ "$kc" = 200 ] && sitemap "$kf"); rm -f "$kf"
+      [ "$(head -1 <<<"$ks")" = urlset ] || { echo "FAIL child sitemap ${k#$live} answered $kc or is not a urlset"; kill -- -$pid 2>/dev/null; exit 1; }
+      urls="$urls $(tail -n +2 <<<"$ks")"
+    done
+  fi
 fi
 appdir=app; [ -d src/app ] && appdir=src/app
 # private folders (_x) and parallel-route slots (@x) are not URLs
