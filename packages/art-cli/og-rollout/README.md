@@ -31,6 +31,8 @@ Logs go to `$OG_LOG_DIR`, default `~/.local/state/og-rollout/<repo>.log`.
 - **Pages with their own title but no `openGraph`.** They inherit the root Open Graph title and text, so a
   shared link shows the home page's words. Give each such page its own `openGraph` and `twitter` (title,
   description, url) plus `...socialCard(SITE).openGraph` / `...socialCard(SITE).twitter`.
+- **Root `og:url`.** Open Graph requires `og:url`. Add `url: SITE` to the root `openGraph` only after every
+  page that does not set its own `openGraph` has one (otherwise those pages would share the home URL).
 - **Card origin.** These sites hard-code their production origin in `metadataBase` and `SITE`, so every
   absolute URL (canonical, `og:url`, the card) points at production on every build. Until a site's first
   production deploy with the card, a preview link's image answers 404; that is accepted.
