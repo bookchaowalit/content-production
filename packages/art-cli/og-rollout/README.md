@@ -28,5 +28,11 @@ Logs go to `$OG_LOG_DIR`, default `~/.local/state/og-rollout/<repo>.log`.
   - no single-line root `openGraph`;
   - no `metadataBase: new URL(...)`;
   - a multi-line or referenced `twitter` block.
+- **Pages with their own title but no `openGraph`.** They inherit the root Open Graph title and text, so a
+  shared link shows the home page's words. Give each such page its own `openGraph` and `twitter` (title,
+  description, url) plus `...socialCard(SITE).openGraph` / `...socialCard(SITE).twitter`.
+- **Card origin.** These sites hard-code their production origin in `metadataBase` and `SITE`, so every
+  absolute URL (canonical, `og:url`, the card) points at production on every build. Until a site's first
+  production deploy with the card, a preview link's image answers 404; that is accepted.
 - **Per-page `openGraph`.** Pages that set their own `openGraph` also need the image on that page,
   because Next.js replaces the whole `openGraph` object, images included.
