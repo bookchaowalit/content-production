@@ -67,6 +67,10 @@ if not (s0 <= base.start() < e0) or base.group(1) != ind:
     fail("metadataBase is not a top-level property of `export const metadata`")
 if re.search(r"""^\s*["'](twitter|openGraph|metadataBase)["']\s*:""", blk, re.MULTILINE):
     fail("quoted metadata keys: edit by hand")
+if re.search(r"^\s*(openGraph|twitter)\s+:", blk, re.MULTILINE):
+    fail("space before the colon of openGraph/twitter: edit by hand")
+if "//" in og.group(2) or "/*" in og.group(2):
+    fail("a comment inside the root openGraph line: edit by hand")
 if re.search(r"^[ \t]*\.\.\.", blk, re.MULTILINE):
     fail("a spread inside the root metadata could replace openGraph or twitter: edit by hand")
 if re.search(r"^\s*twitter: \{\s*$", blk, re.MULTILINE):
@@ -120,7 +124,8 @@ meta = re.search(r"^export const metadata", t, re.MULTILINE)
 assert meta
 t = (
     t[: meta.start()]
-    + f"const SOCIAL_CARD = socialCard({origin});\n\n"
+    # a URL object or other expression goes through String(): the helper takes the origin as text
+    + f"const SOCIAL_CARD = socialCard({origin if re.fullmatch(r'\"[^\"]*\"', origin) else f'String({origin})'});\n\n"
     + t[meta.start() :]
 )
 

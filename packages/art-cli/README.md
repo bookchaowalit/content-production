@@ -81,3 +81,13 @@ uv pip install -e ".[dev]" && python -m pytest
   normalised. Unparent it in the file or make the parent visible.
 - `*word*` emphasis colours every occurrence of the marked words in that title, not only the marked
   one (the wrapped lines are matched by text, not by position). Mark a word that appears once.
+- `art 3d` on a `.blend` mesh that is hidden in the viewport but enabled for render: framing reads the
+  viewport-evaluated scene, so that mesh is not measured (a file with only such meshes stops with "no
+  visible geometry"). Enable it in the viewport.
+- `art check` contrast takes the 10th percentile over the whole text box, so one short word over a
+  low-contrast patch of a busy photo can pass. Look at short titles on photos yourself, or use `card`.
+- `price` (landscape, with a product picture): a long `old_price` is not width-limited and can run into
+  the picture column. Keep `old_price` to the price itself (`฿499`).
+- `art final --idempotency-key` resume asks the gateway with `expected_reserved_usd: 0`; for a job that
+  costs under half a cent the gateway rounds both to 0 and would start a new job for an unknown key.
+  Image jobs cost more than that, so this only matters for a future near-free route.

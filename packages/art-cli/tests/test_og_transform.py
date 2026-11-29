@@ -123,7 +123,7 @@ def test_refuses_a_conditional_metadata_base(tmp_path: pathlib.Path) -> None:
 def test_accepts_a_constant_metadata_base(tmp_path: pathlib.Path) -> None:
     layout = LAYOUT.replace('new URL("https://demo.example.com")', "new URL(SITE_URL)")
     assert run(tmp_path, layout).returncode == 0
-    assert "socialCard(SITE_URL)" in (tmp_path / "app/layout.tsx").read_text()
+    assert "socialCard(String(SITE_URL))" in (tmp_path / "app/layout.tsx").read_text()  # a URL object works too
 
 
 def test_refuses_a_site_without_vitest(tmp_path: pathlib.Path) -> None:
@@ -166,3 +166,12 @@ def test_mocks_every_font_loader(tmp_path: pathlib.Path) -> None:
     assert "Inter: () =>" in test and "Prompt: () =>" in test
     assert 'vi.mock("next/font/local", () => ({ default:' in test
     assert 'expect(socialCard("https://example.com")).toEqual' in test
+
+
+def test_refuses_a_spaced_colon_or_a_comment_in_open_graph(tmp_path: pathlib.Path) -> None:
+    res = run(tmp_path, LAYOUT.replace("  twitter: {", "  twitter : {"))
+    assert res.returncode == 2
+    other = tmp_path / "b"
+    other.mkdir()
+    res = run(other, LAYOUT.replace('siteName: "Demo" }', 'siteName: "Demo", /* brand */ }'))
+    assert res.returncode == 2 and "comment" in res.stdout
