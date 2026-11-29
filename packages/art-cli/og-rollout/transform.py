@@ -105,7 +105,7 @@ export function isShareableOrigin(url: string): boolean {{
 /** Image fields the root openGraph / twitter metadata spreads in (a small text card when the origin is not shareable). */
 export function socialCard(origin: string) {{
   return isShareableOrigin(origin)
-    ? {{ openGraph: {{ images: [OG_IMAGE] }}, twitter: {{ card: "summary_large_image" as const, images: [OG_IMAGE.url] }} }}
+    ? {{ openGraph: {{ images: [OG_IMAGE] }}, twitter: {{ card: "summary_large_image" as const, images: [{{ url: OG_IMAGE.url, alt: OG_IMAGE.alt }}] }} }}
     : {{ openGraph: {{}}, twitter: {{ card: "summary" as const }} }};
 }}
 """)
@@ -165,6 +165,16 @@ describe("social card", () => {
     expect(isShareableOrigin("https://localhost:3000")).toBe(false);
     expect(isShareableOrigin("https://127.0.0.1")).toBe(false);
     expect(OG_IMAGE).toMatchObject({ url: "/og.png", width: 1200, height: 630 });
+  });
+
+  it("gives a public origin the image card and any other origin a text card", () => {
+    // literal expectations: a helper that dropped the image would fail here
+    expect(socialCard("https://example.com")).toEqual({
+      openGraph: { images: [{ url: "/og.png", width: 1200, height: 630, alt: OG_IMAGE.alt }] },
+      twitter: { card: "summary_large_image", images: [{ url: "/og.png", alt: OG_IMAGE.alt }] },
+    });
+    expect(OG_IMAGE.alt.length).toBeGreaterThan(0);
+    expect(socialCard("http://localhost:3000")).toEqual({ openGraph: {}, twitter: { card: "summary" } });
   });
 
   it("puts the card on the root metadata that every page inherits", () => {
