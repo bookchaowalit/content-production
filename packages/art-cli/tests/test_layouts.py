@@ -235,3 +235,16 @@ def test_resume_with_an_unknown_key_never_creates_a_paid_job(monkeypatch):
     with pytest.raises(SystemExit, match="nothing was created"):
         cli.cmd_final(a)
     assert len(calls) == 1
+
+
+def test_fit_keeps_a_last_line_that_fits_when_an_earlier_one_overflows():
+    f = T.fit("Supercalifragilisticexpialidocious โทร", "Sarabun", True, 260, 2, 40, 40)
+    assert f.lines[0].endswith("…") and f.lines[-1] == "โทร"
+
+
+def test_split_portrait_footer_leaves_the_slide_number_free(photo):
+    d = {"title": "x", "image": photo, "_slide": (0, 3), "footer": "a-very-long-footer-domain-name.bookchaowalit.com/path"}
+    lay = T.split(d, BRAND, 1080, 1920)
+    pg = next(b for b in lay.boxes if b.role == "page")
+    ft = next(b for b in lay.boxes if b.role == "footer")
+    assert ft.x >= pg.x + pg.w

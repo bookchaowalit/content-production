@@ -136,10 +136,11 @@ def fit(s: str, family: str, bold: bool, max_w: float, max_lines: int, size_max:
     size = size_min
     lines = wrap(s, family, bold, size, max_w)
     cut = lines[:max_lines]
-    truncated = len(lines) > max_lines
+    dropped = len(lines) > max_lines  # lines past max_lines were cut: the last kept line ends with …
+    truncated = dropped
     for i, line in enumerate(cut):
         last = i == len(cut) - 1
-        if text_width(line, family, bold, size) <= max_w and not (last and truncated):
+        if text_width(line, family, bold, size) <= max_w and not (last and dropped):
             continue
         cut[i] = ellipsize(line, family, bold, size, max_w)
         truncated = True
@@ -455,7 +456,9 @@ def split(d: dict, b: dict, W: int, H: int) -> Layout:
     parts.append(f'<g id="txt" transform="translate(0 {y0:.1f})">{txt}</g>')
     # on the panel, never over the photo
     psvg, pbox = page_mark(d, b, H, u, c["ink_muted"], pad, tx)
-    shift = pbox.w + u * 0.04 if pbox and landscape else 0  # landscape footer is left-aligned: put it after the page mark
+    # the footer shares the page mark's line: landscape puts it after the mark, portrait (right-aligned) just
+    # leaves the mark's width free so a long footer is shortened instead of running over it
+    shift = pbox.w + u * 0.04 if pbox else 0
     fsvg, fbox = footer(d, b, W, H, u, c["ink_muted"], pad, x=tx + shift if landscape else None, max_w=tw - shift)
     parts += [fsvg, psvg]
     boxes += [x for x in (fbox, pbox) if x]

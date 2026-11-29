@@ -77,6 +77,11 @@ if re.search(r"^[ \t]*\.\.\.", blk, re.MULTILINE):
     fail("a spread inside the root metadata could replace openGraph or twitter: edit by hand")
 if re.search(r"^\s*twitter: \{\s*$", blk, re.MULTILINE):
     fail("multi-line twitter block")
+# every openGraph/twitter key must start its own line: one written after another property on the same line
+# would be missed here and end up declared twice
+for key in ("openGraph", "twitter"):
+    if len(re.findall(rf"\b{key}\s*:", blk)) != len(re.findall(rf"^\s*{key}\s*:", blk, re.MULTILINE)):
+        fail(f"{key} shares a line with another property: edit by hand")
 twitter_lines = re.findall(r"^\s*twitter:.*$", blk, re.MULTILINE)
 tw = re.search(r"^\s*twitter: \{ (.*) \},\n", blk, re.MULTILINE)
 if len(twitter_lines) > 1 or (twitter_lines and not tw):
@@ -124,10 +129,11 @@ at = imports[-1].end()
 t = t[:at] + 'import { socialCard } from "../lib/social-card";\n' + t[at:]
 meta = re.search(r"^export const metadata", t, re.MULTILINE)
 assert meta
+# a URL object or other expression goes through String(): the helper takes the origin as text
+card_arg = origin if re.fullmatch(r'"[^"]*"', origin) else f"String({origin})"
 t = (
     t[: meta.start()]
-    # a URL object or other expression goes through String(): the helper takes the origin as text
-    + f"const SOCIAL_CARD = socialCard({origin if re.fullmatch(r'\"[^\"]*\"', origin) else f'String({origin})'});\n\n"
+    + f"const SOCIAL_CARD = socialCard({card_arg});\n\n"
     + t[meta.start() :]
 )
 

@@ -186,3 +186,12 @@ def test_refuses_a_root_open_graph_that_already_has_images(tmp_path: pathlib.Pat
 def test_refuses_a_quoted_images_key(tmp_path: pathlib.Path) -> None:
     res = run(tmp_path, LAYOUT.replace('siteName: "Demo" }', 'siteName: "Demo", "images": ["/old.png"] }'))
     assert res.returncode == 2
+
+
+def test_refuses_twitter_on_the_same_line_as_another_property(tmp_path: pathlib.Path) -> None:
+    layout = LAYOUT.replace('  twitter: { card: "summary", title, description, creator: "@demo" },\n', "").replace(
+        '  metadataBase: new URL("https://demo.example.com"),',
+        '  metadataBase: new URL("https://demo.example.com"),\n  title: "Demo", twitter: { card: "summary" },',
+    )
+    res = run(tmp_path, layout)
+    assert res.returncode == 2 and "shares a line" in res.stdout

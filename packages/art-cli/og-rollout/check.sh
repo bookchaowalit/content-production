@@ -29,8 +29,11 @@ kind = root.tag.rsplit("}", 1)[-1]
 if kind not in ("urlset", "sitemapindex"):
     sys.exit(1)
 print(kind)
-for el in root.iter():
-    if el.tag.rsplit("}", 1)[-1] == "loc" and (el.text or "").strip():
+ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+entry = "url" if kind == "urlset" else "sitemap"
+# only <url>/<loc> (or <sitemap>/<loc>) in the sitemap namespace: not <image:loc> and other extensions
+for el in root.findall(f"{ns}{entry}/{ns}loc"):
+    if (el.text or "").strip():
         print(el.text.strip())
 PY
 }

@@ -21,11 +21,11 @@ if [ "$gpu" = auto ]; then gpu=0; [ -n "$gpu_smi" ] && "$gpu_smi" -L >/dev/null 
 export VIRTUAL_ENV="$venv"
 uv pip install -q -e "$here[dev,extras]"
 if [ "$gpu" = 1 ]; then
-  uv pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cu128 \
-    --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match
-  # same CUDA index again, so resolving the gpu extra never swaps torch for the CPU wheel from PyPI
-  uv pip install -q -e "$here[gpu]" --index-url https://download.pytorch.org/whl/cu128 \
-    --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match
+  # uv's default first-index strategy and the CUDA index as the extra (searched first): torch and torchvision
+  # come only from cu128 (no best-match across indexes, which picked a newer +cu132 build), the rest from PyPI
+  cu=(--index-url https://pypi.org/simple --extra-index-url https://download.pytorch.org/whl/cu128)
+  uv pip install -q torch torchvision "${cu[@]}"
+  uv pip install -q -e "$here[gpu]" "${cu[@]}"  # same order, so the gpu extra never swaps torch
 fi
 
 # `art` wrapper: WSL keeps libcuda/nvidia-smi in /usr/lib/wsl/lib
