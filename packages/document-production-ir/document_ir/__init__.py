@@ -4,10 +4,13 @@ from .models import (
     ArtifactRef,
     DocumentImage,
     DocumentIR,
+    DocumentIssuer,
     DocumentRequest,
     DocumentRow,
     DocumentSection,
     DocumentTable,
+    IssuerInput,
+    IssuerLogoInput,
     LineItemInput,
     ScanFieldEvidence,
     ScanFieldProposal,
@@ -19,16 +22,19 @@ from .models import (
     ScanPageEvidence,
     ValidationIssue,
 )
-from .validation import validate_request
+from .validation import thai_tax_id_valid, validate_request
 
 __all__ = [
     "ArtifactRef",
     "DocumentIR",
     "DocumentImage",
+    "DocumentIssuer",
     "DocumentRequest",
     "DocumentRow",
     "DocumentSection",
     "DocumentTable",
+    "IssuerInput",
+    "IssuerLogoInput",
     "LineItemInput",
     "ScanFieldEvidence",
     "ScanFieldProposal",
@@ -39,5 +45,6 @@ __all__ = [
     "ScanImportResult",
     "ScanPageEvidence",
     "ValidationIssue",
+    "thai_tax_id_valid",
     "validate_request",
 ]

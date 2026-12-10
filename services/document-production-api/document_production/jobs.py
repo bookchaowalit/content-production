@@ -22,7 +22,7 @@ from .job_store import IdempotencyConflict, JobClaim, JobStore
 from .manual import build_word_guide
 from .proposal import PROPOSAL_RECIPE_ID, ProposalRequest, build_proposal_ir
 from .qa import qa_document
-from .recipe import RECIPE_ID, RequestValidationError, build_document_ir
+from .recipe import RECIPE_ID, RECIPE_IDS, RequestValidationError, build_document_ir
 from .renderers import render_document
 from .report import REPORT_RECIPE_ID, ReportDocumentRequest, build_report_ir
 from .routing import route_brief
@@ -541,6 +541,33 @@ def run_spec_sheet_job(
         request_hash_payload={"request": parsed.model_dump(mode="json"), "embed_images": True},
         ir_builder=lambda item: build_spec_sheet_ir(item, image_root=image_root),
         recipe_version=SPEC_SHEET_RECIPE_ID, request_model=SpecSheetRequest, writing_gate=writing_gate,
+    )
+
+
+def run_invoice_job(
+    request: dict[str, Any] | DocumentRequest,
+    output_root: str | Path,
+    idempotency_key: str,
+    *,
+    image_root: str | Path | None = None,
+    writing_gate: WritingGate = "enforce",
+) -> JobResult:
+    """Run invoice@1 or quotation@1; ``image_root`` embeds the issuer's verified logo."""
+
+    template_id = request.template_id if isinstance(request, DocumentRequest) else request.get("template_id")
+    recipe_version = RECIPE_IDS.get(str(template_id), RECIPE_ID)
+    if image_root is None:
+        return run_document_job(request, output_root, idempotency_key, recipe_version=recipe_version, writing_gate=writing_gate)
+    try:
+        parsed = request if isinstance(request, DocumentRequest) else DocumentRequest.model_validate(request)
+    except ValidationError:
+        # Let the shared path report the invalid request as a failed job.
+        return run_document_job(request, output_root, idempotency_key, recipe_version=recipe_version, writing_gate=writing_gate)
+    return run_document_job(
+        parsed, output_root, idempotency_key,
+        request_hash_payload={"request": parsed.model_dump(mode="json"), "embed_images": True},
+        ir_builder=lambda item: build_document_ir(item, image_root=image_root),
+        recipe_version=recipe_version, writing_gate=writing_gate,
     )
 
 
