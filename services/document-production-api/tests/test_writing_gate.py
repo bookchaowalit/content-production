@@ -183,3 +183,17 @@ def test_ordinary_hope_in_a_proposal_passes(tmp_path: Path) -> None:
     request = {**PROPOSAL, "terms": ["ชำระ 50% ก่อนเริ่มงาน", "หวังว่าข้อเสนอนี้จะได้รับการพิจารณาภายในเดือนนี้"]}
     result = run_proposal_job(request, tmp_path, "ordinary")
     assert result.status == "accepted", result.qa
+
+
+def test_thai_bracket_gap_blocks_a_proposal(tmp_path: Path) -> None:
+    request = {**PROPOSAL, "scope": ["ถ่ายทำที่ร้าน [วันที่ถ่าย]", "ออกแบบภาพโปรโมต 30 ชิ้น"]}
+    result = run_proposal_job(request, tmp_path, "thai-gap")
+    assert result.error_code == "writing_check_failed"
+    assert [finding["rule"] for finding in result.qa["writing"]["findings"] if finding["severity"] == "high"] == ["placeholder"]
+    assert result.qa["writing"]["findings"][0]["location"] == "sections[1].paragraphs[0]"
+
+
+def test_numbered_reference_in_a_proposal_passes(tmp_path: Path) -> None:
+    request = {**PROPOSAL, "terms": ["ชำระ 50% ก่อนเริ่มงาน", "ราคาตามตารางค่าบริการ [1] ที่ส่งให้เมื่อเดือนก่อน"]}
+    result = run_proposal_job(request, tmp_path, "reference")
+    assert result.status == "accepted", result.qa

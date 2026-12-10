@@ -35,8 +35,8 @@ CHECKER_PATH = Path(check_writing.__file__)
 CHECKER_SOURCE = {
     "repository": "bookchaowalit/platform-agent-skills",
     "path": "plain-writing/scripts/check_writing.py",
-    "commit": "2111cf50dc0438f0e0269cbc4afb7ef9050e08c8",
-    "sha256": "a0fc1fca4bed049310dc02c3bace5b0d9bb1c5140e11a7fc4b428c0436c66c03",
+    "commit": "2283d43bc302e608aab9bd0647e840d7a8a46c5c",
+    "sha256": "e9f109adfe020c9ab13aecae84fe61d9e60476e9ae403235b7d461c453d3f64a",
 }
 CHECKER_ID = f"plain-writing/check_writing@{CHECKER_SOURCE['commit'][:7]}"
 
