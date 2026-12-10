@@ -1,9 +1,10 @@
 """Manual-reproduction guide for Documents: how to build the same file in Microsoft Word.
 
 The steps mirror :func:`document_production.renderers._render_docx` exactly
-(margins, heading levels, header lines, ``Table Grid`` tables, 6.3-inch images,
-Totals block after the priced table), so a person following them by hand gets the same structure as
-``document.docx``; the totals are copied from the engine, never recalculated.
+(margins, accent colour, heading levels, header lines, ``Table Grid`` tables with an
+accent header row, 6.3-inch images, right-aligned Totals block after the priced table), so a
+person following them by hand gets the same structure and look as ``document.docx``; the totals
+are copied from the engine, never recalculated.
 """
 
 from __future__ import annotations
@@ -12,11 +13,18 @@ from document_ir import DocumentIR
 from production_trace import ManualGuide
 
 from .renderers import (
+    ACCENT_HEX,
     DOCX_FONT,
     DOCX_SIDE_MARGIN_INCHES,
+    MUTED_HEX,
+    RULE_HEX,
+    TINT_HEX,
     _footer_label,
     _header_lines,
+    amount_due_index,
     display_cell,
+    numeric_columns,
+    split_label,
     totals_after_section,
     totals_heading,
     totals_lines,
@@ -43,6 +51,12 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
         value=DOCX_FONT,
         section="ตั้งค่าหน้า",
     )
+    guide.step(
+        "ตั้งสีและขนาดของสไตล์ Title (24 pt) และ Heading 1 (14 pt): ตัวหนา สีเดียวกันทั้งคู่ รวมเส้นใต้ Title",
+        tool="Home ▸ Styles ▸ (คลิกขวา) Modify… ▸ Format ▸ Font… / Border…",
+        value=f"#{ACCENT_HEX}",
+        section="ตั้งค่าหน้า",
+    )
     guide.step("ตั้งระยะขอบบน-ล่าง", tool="Layout ▸ Margins ▸ Custom Margins…", target="Top / Bottom", value='0.7"', section="ตั้งค่าหน้า")
     guide.step(
         "ตั้งระยะขอบซ้าย-ขวา (ในหน้าต่างเดียวกัน)",
@@ -62,17 +76,33 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
     guide.layer("ชื่อเอกสาร", "Title (Heading 0)", content=ir.title, position="บนสุด")
     guide.step("พิมพ์ชื่อเอกสาร แล้วเลือกสไตล์ Title", tool="Home ▸ Styles ▸ Title", target="บรรทัดแรก", value=ir.title, section="หัวเอกสาร")
     for line in _header_lines(ir):
+        label, _ = split_label(line)
         guide.layer("บรรทัดหัวเอกสาร", "Normal paragraph", content=line)
-        guide.step("กด Enter แล้วพิมพ์บรรทัดหัวเอกสาร (สไตล์ Normal)", tool="Home ▸ Styles ▸ Normal", value=line, section="หัวเอกสาร")
+        guide.step(
+            f"กด Enter แล้วพิมพ์บรรทัดหัวเอกสาร (สไตล์ Normal): ป้าย {label} สีเทา #{MUTED_HEX}, ค่าที่ตามมาตัวหนา",
+            tool="Home ▸ Styles ▸ Normal",
+            value=line,
+            section="หัวเอกสาร",
+        )
 
     totals_at = totals_after_section(ir) if ir.derived_totals else None
 
     def add_totals() -> None:
         heading = totals_heading(ir)
-        guide.layer(heading, "Heading 1 + paragraphs", content=", ".join(ir.derived_totals))
+        guide.layer(heading, "Heading 1 + right-aligned paragraphs", content=", ".join(ir.derived_totals))
         guide.step(f"พิมพ์หัวข้อ {heading} แล้วเลือก Heading 1", tool="Home ▸ Styles ▸ Heading 1", value=heading, section="ยอดรวม")
-        for line in totals_lines(ir):
-            guide.step("พิมพ์ยอดตามที่เครื่องมือคำนวณ (อย่าคำนวณใหม่เอง)", value=line, section="ยอดรวม")
+        due = amount_due_index(ir)
+        for number, line in enumerate(totals_lines(ir)):
+            guide.step("พิมพ์ยอดตามที่เครื่องมือคำนวณ (อย่าคำนวณใหม่เอง) แล้วจัดชิดขวา (Ctrl+R)", value=line, section="ยอดรวม")
+            if number == due:
+                guide.step(
+                    "ทำบรรทัดยอดที่ต้องจ่ายให้เด่น: ตัวหนา 13 pt สีหลัก, พื้นสีอ่อน และเส้นบนสีหลัก",
+                    tool="Home ▸ Font / Home ▸ Paragraph ▸ Borders ▸ Borders and Shading…",
+                    value=f"ตัวอักษร #{ACCENT_HEX}, พื้น #{TINT_HEX}, เส้นบน #{ACCENT_HEX} 1 pt",
+                    section="ยอดรวม",
+                )
+            elif number > due:
+                guide.step("ทำบรรทัดนี้ให้เล็กลงเป็นสีเทา", tool="Home ▸ Font", value=f"9 pt, #{MUTED_HEX}", section="ยอดรวม")
 
     if totals_at == -1:
         add_totals()
@@ -84,7 +114,7 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
             guide.step("พิมพ์ย่อหน้า (สไตล์ Normal)", tool="Home ▸ Styles ▸ Normal", value=paragraph, section=label)
         for table in section.tables:
             rows = len(table.rows) + 1
-            guide.layer(f"ตาราง {section.heading}", "Table (Table Grid)", content=f"{len(table.headers)} คอลัมน์ × {rows} แถว")
+            guide.layer(f"ตาราง {section.heading}", "Table (Table Grid, หัวตารางสีหลัก)", content=f"{len(table.headers)} คอลัมน์ × {rows} แถว")
             guide.step(
                 "แทรกตาราง",
                 tool="Insert ▸ Table ▸ Insert Table…",
@@ -93,9 +123,30 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
             )
             guide.step("เลือกสไตล์ตาราง", tool="Table Design ▸ Table Styles ▸ Table Grid", target="ตารางที่เพิ่งแทรก", section=label)
             guide.step("พิมพ์หัวคอลัมน์ในแถวแรก (กด Tab เพื่อไปช่องถัดไป)", target="แถว 1", value=" | ".join(table.headers), section=label)
-            for row_number, row in enumerate(table.rows, start=2):
-                cells = [display_cell(ir, value) for value in row.cells]
+            shown = [[display_cell(ir, value) for value in row.cells] for row in table.rows]
+            for row_number, cells in enumerate(shown, start=2):
                 guide.step(f"พิมพ์ข้อมูลแถว {row_number}", target=f"แถว {row_number}", value=" | ".join(cells), section=label)
+            guide.step(
+                "ใส่สีพื้นแถวหัวตาราง ตัวอักษรขาวตัวหนา และให้แถวนี้ซ้ำทุกหน้า",
+                tool="Table Design ▸ Shading / Layout ▸ Repeat Header Rows",
+                target="แถว 1",
+                value=f"#{ACCENT_HEX}",
+                section=label,
+            )
+            guide.step(
+                "เหลือเฉพาะเส้นแนวนอนสีเทาอ่อน (ลบเส้นซ้าย ขวา และเส้นแนวตั้งด้านใน)",
+                tool="Table Design ▸ Borders ▸ Borders and Shading…",
+                value=f"#{RULE_HEX}, ½ pt",
+                section=label,
+            )
+            right = sorted(numeric_columns(shown))
+            if right:
+                guide.step(
+                    "จัดคอลัมน์ตัวเลขชิดขวา (รวมหัวคอลัมน์)",
+                    tool="Layout ▸ Alignment ▸ Align Top Right",
+                    target=", ".join(table.headers[index] for index in right if index < len(table.headers)),
+                    section=label,
+                )
         for image in section.images:
             guide.layer("รูปภาพ", "Inline picture", content=image.path.split("/")[-1], position='กว้าง 6.3"')
             guide.step("แทรกรูป", tool="Insert ▸ Pictures ▸ This Device…", value=image.path.split("/")[-1], section=label)
