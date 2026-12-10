@@ -26,6 +26,7 @@ _ITEM_LABELS = {
     "invoice-th": ("รายการที่เรียกเก็บ", _THAI_COLUMNS),
     "quotation-th": ("รายการเสนอราคา", _THAI_COLUMNS),
 }
+_NOTES_HEADINGS = {"default": "Notes", "th": "หมายเหตุ"}
 
 
 class RequestValidationError(ValueError):
@@ -74,15 +75,14 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest) -> DocumentI
     subtotal = _money(subtotal)
     tax_total = _money(tax_total)
     grand_total = _money(subtotal + tax_total)
-    paragraphs = [parsed.notes] if parsed.notes else []
     # th-* locales get Thai section and column labels; other locales keep English.
-    label_key = f"{parsed.template_id}-th" if parsed.locale.lower().startswith("th") else "default"
-    heading, headers = _ITEM_LABELS[label_key]
-    section = DocumentSection(
-        heading=heading,
-        paragraphs=paragraphs,
-        tables=[DocumentTable(headers=list(headers), rows=rows)],
-    )
+    thai = parsed.locale.lower().startswith("th")
+    heading, headers = _ITEM_LABELS[f"{parsed.template_id}-th" if thai else "default"]
+    sections = [DocumentSection(heading=heading, tables=[DocumentTable(headers=list(headers), rows=rows)])]
+    # Notes get their own section after the items, so the renderers place them
+    # below the totals block (which follows the last section with a table).
+    if parsed.notes:
+        sections.append(DocumentSection(heading=_NOTES_HEADINGS["th" if thai else "default"], paragraphs=[parsed.notes]))
     derived_totals = {
         "subtotal": _money_text(subtotal),
         "tax_total": _money_text(tax_total),
@@ -107,7 +107,7 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest) -> DocumentI
         title=parsed.title,
         customer_name=parsed.customer_name,
         issue_date=parsed.issue_date,
-        sections=[section],
+        sections=sections,
         derived_totals=derived_totals,
         source_refs=[f"request:{parsed.document_id}"],
         assumptions=assumptions,
