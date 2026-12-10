@@ -26,7 +26,7 @@ def test_accepted_job_writes_trace_history_ir_and_manual(tmp_path):
 
     trace = json.loads((job_dir / "trace.json").read_text(encoding="utf-8"))
     assert trace["schema_version"] == "production-trace.v1"
-    assert [step["stage"] for step in trace["steps"]] == ["validate", "recipe", "render", "qa", "publish"]
+    assert [step["stage"] for step in trace["steps"]] == ["validate", "recipe", "writing", "render", "qa", "publish"]
     assert {artifact["file"] for artifact in trace["artifacts"]} == {"document.docx", "document.pdf"}
     assert trace["ir"]["file"] == "ir.json" and (job_dir / "ir.json").is_file()
     assert CANARY not in (job_dir / "trace.json").read_text(encoding="utf-8")

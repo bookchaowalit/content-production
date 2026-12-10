@@ -33,6 +33,7 @@ from .transcript import (
     TranscriptDocumentRequest,
     build_transcript_ir,
 )
+from .writing import CHECKER_ID, WritingGate, check_document
 
 ENGINE_VERSION = "document-engine.v1"
 
@@ -128,6 +129,7 @@ def run_document_job(
     ir_builder: Any = build_document_ir,
     recipe_version: str = RECIPE_ID,
     request_model: Any = DocumentRequest,
+    writing_gate: WritingGate = "enforce",
 ) -> JobResult:
     """Run the pinned recipe once and publish a manifest only after QA passes.
 
@@ -135,6 +137,10 @@ def run_document_job(
     :class:`DocumentRequest` by default, or the transcript request for
     :func:`run_transcript_job`, which also pins ``ir_builder`` and
     ``recipe_version``).
+
+    ``writing_gate`` is ``enforce`` (a high plain-writing finding fails the job
+    before rendering) or ``warn`` (findings are only recorded); see
+    :mod:`document_production.writing`. ``warn`` is part of the request hash.
     """
 
     root = Path(output_root)
@@ -156,7 +162,10 @@ def run_document_job(
         )
         issues = [{"code": "invalid_request", "message": error["msg"]} for error in exc.errors()]
         return JobResult(job_id, "failed", model_calls, [], {"status": "failed", "issues": issues, "page_count": None}, event.to_dict(), None, "ValidationError")
-    request_hash = _hash_json(parsed.model_dump(mode="json") if request_hash_payload is None else request_hash_payload)
+    hash_payload = parsed.model_dump(mode="json") if request_hash_payload is None else request_hash_payload
+    if writing_gate != "enforce":
+        hash_payload = {"request": hash_payload, "writing_gate": writing_gate}
+    request_hash = _hash_json(hash_payload)
     key_hash = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
     store = JobStore(root)
     claim = preclaimed_claim or store.claim(
@@ -228,12 +237,31 @@ def run_document_job(
         with trace.step("recipe", "build_ir", recipe=recipe_version):
             ir = ir_builder(parsed)
         trace.ir_document(ir.model_dump(mode="json"), schema=ir.schema_version, path=job_dir / "ir.json")
+        with trace.step("writing", "check_writing", checker=CHECKER_ID, gate=writing_gate) as writing_step:
+            writing = check_document(ir, writing_gate)
+            writing_step.status = "failed" if writing.blocked else "ok"
+            writing_step.note = writing.status
+        if writing.blocked:
+            event = build_cost_event(
+                job_id=job_id,
+                attempt_id=job_id,
+                model_calls=model_calls,
+                wall_seconds=time.perf_counter() - started_wall,
+                cpu_seconds=time.process_time() - started_cpu,
+                bytes_written=0,
+                status="failed",
+            )
+            _trace_failure(trace, job_dir, root, "writing_check_failed")
+            store.finish(job_id, state="failed", manifest_path=None)
+            blocked_qa = {"status": "failed", "issues": writing.qa_issues(), "page_count": None, "writing": writing.to_dict()}
+            return JobResult(job_id, "failed", model_calls, [], blocked_qa, event.to_dict(), None, "writing_check_failed")
         with trace.step("render", "render_docx_pdf", sections=len(ir.sections), totals=sorted(ir.derived_totals)) as render_step:
             artifacts = render_document(ir, job_dir)
             render_step.outputs = [artifact.filename for artifact in artifacts]
         with trace.step("qa", "qa_document") as qa_step:
             qa = qa_document(ir, artifacts, job_dir)
             qa_step.status = "ok" if qa.status == "passed" else "failed"
+        qa_payload = {**qa.to_dict(), "writing": writing.to_dict()}
         bytes_written = sum(artifact.byte_size for artifact in artifacts)
         status = "accepted" if qa.status == "passed" else "failed"
         event = build_cost_event(
@@ -248,7 +276,7 @@ def run_document_job(
         if status != "accepted":
             _trace_failure(trace, job_dir, root, "qa_failed")
             store.finish(job_id, state="failed", manifest_path=None)
-            return JobResult(job_id, status, model_calls, [artifact.model_dump() for artifact in artifacts], qa.to_dict(), event.to_dict(), None, "qa_failed")
+            return JobResult(job_id, status, model_calls, [artifact.model_dump() for artifact in artifacts], qa_payload, event.to_dict(), None, "qa_failed")
 
         manifest = {
             "job_id": job_id,
@@ -257,7 +285,7 @@ def run_document_job(
             "request_hash": request_hash,
             "recipe": ir.assumptions["recipe"],
             "artifacts": [artifact.model_dump() for artifact in artifacts],
-            "qa": qa.to_dict(),
+            "qa": qa_payload,
             "cost_event": event.to_dict(),
         }
         if manifest_metadata is not None:
@@ -268,7 +296,7 @@ def run_document_job(
         trace.record_step("publish", "write_manifest", outputs=["manifest.json", "ir.json"])
         for artifact in artifacts:
             trace.artifact(job_dir / artifact.filename, media_type=artifact.media_type)
-        trace.finish(status=status, job_dir=job_dir, output_root=root, guide=build_word_guide(ir), qa=qa.to_dict())
+        trace.finish(status=status, job_dir=job_dir, output_root=root, guide=build_word_guide(ir), qa=qa_payload)
         store.finish(job_id, state="accepted", manifest_path=str(manifest_path.relative_to(root)))
         return _from_manifest(manifest, manifest_path)
     except RequestValidationError as exc:
@@ -316,6 +344,7 @@ def run_document_brief_job(
     idempotency_key: str,
     *,
     adapter: Any | None = None,
+    writing_gate: WritingGate = "enforce",
 ) -> JobResult:
     """Extract a brief, then enter the existing deterministic V1A job path."""
 
@@ -348,6 +377,8 @@ def run_document_brief_job(
         "template_version": parsed.template_version,
         "brief_hash": brief_hash,
     }
+    if writing_gate != "enforce":
+        request_hash_payload["writing_gate"] = writing_gate
     store = JobStore(root)
     claim = store.claim(
         key_hash=hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest(),
@@ -429,6 +460,7 @@ def run_document_brief_job(
         model_calls=route.extraction.model_calls,
         ledger_schema_version=parsed.schema_version,
         preclaimed_claim=claim,
+        writing_gate=writing_gate,
     )
 
 
@@ -455,6 +487,7 @@ def run_report_job(
     idempotency_key: str,
     *,
     chart_root: str | Path | None = None,
+    writing_gate: WritingGate = "enforce",
 ) -> JobResult:
     """Run the pinned tabular report recipe through the shared deterministic job path.
 
@@ -471,6 +504,7 @@ def run_report_job(
             ir_builder=build_report_ir,
             recipe_version=REPORT_RECIPE_ID,
             request_model=ReportDocumentRequest,
+            writing_gate=writing_gate,
         )
     parsed = request if isinstance(request, ReportDocumentRequest) else ReportDocumentRequest.model_validate(request)
     return run_document_job(
@@ -481,6 +515,7 @@ def run_report_job(
         ir_builder=lambda item: build_report_ir(item, chart_root=chart_root),
         recipe_version=REPORT_RECIPE_ID,
         request_model=ReportDocumentRequest,
+        writing_gate=writing_gate,
     )
 
 
@@ -490,6 +525,7 @@ def run_spec_sheet_job(
     idempotency_key: str,
     *,
     image_root: str | Path | None = None,
+    writing_gate: WritingGate = "enforce",
 ) -> JobResult:
     """Run the pinned spec-sheet recipe; ``image_root`` embeds verified PNG/JPEG previews."""
 
@@ -497,13 +533,14 @@ def run_spec_sheet_job(
         return run_document_job(
             request, output_root, idempotency_key,
             ir_builder=build_spec_sheet_ir, recipe_version=SPEC_SHEET_RECIPE_ID, request_model=SpecSheetRequest,
+            writing_gate=writing_gate,
         )
     parsed = request if isinstance(request, SpecSheetRequest) else SpecSheetRequest.model_validate(request)
     return run_document_job(
         parsed, output_root, idempotency_key,
         request_hash_payload={"request": parsed.model_dump(mode="json"), "embed_images": True},
         ir_builder=lambda item: build_spec_sheet_ir(item, image_root=image_root),
-        recipe_version=SPEC_SHEET_RECIPE_ID, request_model=SpecSheetRequest,
+        recipe_version=SPEC_SHEET_RECIPE_ID, request_model=SpecSheetRequest, writing_gate=writing_gate,
     )
 
 
@@ -511,10 +548,13 @@ def run_proposal_job(
     request: dict[str, Any] | ProposalRequest,
     output_root: str | Path,
     idempotency_key: str,
+    *,
+    writing_gate: WritingGate = "enforce",
 ) -> JobResult:
     """Run the pinned proposal recipe through the shared deterministic job path."""
 
     return run_document_job(
         request, output_root, idempotency_key,
         ir_builder=build_proposal_ir, recipe_version=PROPOSAL_RECIPE_ID, request_model=ProposalRequest,
+        writing_gate=writing_gate,
     )
