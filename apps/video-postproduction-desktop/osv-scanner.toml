@@ -1,7 +1,14 @@
 # Reviewed OSV exceptions (DevSecOps Phase 1). Each entry needs a reason and an expiry.
 #
-# None at the moment. The Electron Forge 7 packaging exceptions (braces, extract-zip,
-# http-cache-semantics, sprintf-js, tmp, tar) were removed on 2026-11-11 by the upgrade to
-# @electron-forge/cli 8.0.1; `glob` under @electron/asar 4 is pinned to 14.0.4 in
-# package.json overrides (GHSA-3g3m-2fjr-6pw4). The Windows installer build is checked by
-# .github/workflows/desktop-package.yml.
+# The Electron Forge 7 packaging exceptions (braces, extract-zip, http-cache-semantics,
+# sprintf-js, tmp, tar) were removed on 2026-11-11 by the upgrade to @electron-forge/cli
+# 8.0.1. On 2026-12-10 package.json overrides moved the packaging toolchain to fixed
+# releases: tar 8 (under node-gyp), cross-spawn 7.1.2, ws 8.23.2, minimatch 11.0.12,
+# glob 14.0.9 (under @electron/asar 4), and @electron/asar 4.3.4 under
+# electron-winstaller (drops asar 3 and its glob 7). The Windows installer build is
+# checked by .github/workflows/desktop-package.yml.
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-06-10
+reason = "Dev-only packaging dependency: glob 7.2.3 via electron-winstaller > temp 0.9.4 > rimraf 2.6.3. The flaw is in the glob ignore option, which rimraf never passes; rimraf 2 calls the glob 7 callback API, so it cannot be overridden to a fixed glob (14.0.6+), and temp 0.9.4 is the latest release. Revisit when electron-winstaller or temp drops rimraf 2."
