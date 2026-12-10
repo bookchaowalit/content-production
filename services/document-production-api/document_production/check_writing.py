@@ -314,8 +314,14 @@ TRANSLATIONESE_TH = [
     (r"ถูก(?=[ก-ฮ])", 3.0, "'ถูก...' (ประโยคกรรม) ถี่เกินไป", "บอกว่าใครทำ"),
 ]
 
+# Template gaps: a bracket that names what to fill in, a bracket of Thai words
+# alone (``[วันที่ถ่าย]``: Thai prose does not put words in square brackets, and
+# Thai digits are left out so ``[๑]`` references pass), TODO/TBD, lorem ipsum
+# and ``{{mustache}}`` slots. A bracket followed by ``(`` is a Markdown link.
 PLACEHOLDER = re.compile(
-    r"\[(?:[^\]\n]*?(?:YYYY|yyyy|name|Name|ชื่อ|ระบุ|TODO|TBD|placeholder|[A-Z]+-ID|X{2,}|\.\.\.)[^\]\n]*)\]"
+    r"\[(?:[^\]\n]*?(?:YYYY|yyyy|name|Name|date|Date|DATE|insert|Insert|INSERT|ชื่อ|ระบุ|ใส่|กรอก|เติม"
+    r"|TODO|TBD|placeholder|[A-Z]+-ID|X{2,}|\.\.\.)[^\]\n]*)\](?!\()"
+    r"|\[[\u0e01-\u0e4e][\u0e01-\u0e4e ]{1,39}\](?!\()"
     r"|\bTODO\b|\bTBD\b|\blorem ipsum\b|\{\{[^}]+\}\}"
 )
 
