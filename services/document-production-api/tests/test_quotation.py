@@ -37,10 +37,17 @@ def test_quotation_totals_and_thai_labels() -> None:
     assert section.paragraphs == ["ราคานี้ยืนราคา 30 วันนับจากวันที่ออกเอกสาร"]
 
 
-def test_invoice_labels_are_unchanged() -> None:
+def test_thai_invoice_uses_thai_labels() -> None:
     ir = build_document_ir({**QUOTATION, "template_id": "invoice"})
-    assert ir.sections[0].heading == "Items"
+    assert ir.sections[0].heading == "รายการที่เรียกเก็บ"
+    assert ir.sections[0].tables[0].headers == ["รายการ", "จำนวน", "ราคาต่อหน่วย", "ภาษี %", "จำนวนเงิน"]
     assert ir.assumptions["recipe"] == "invoice-v1"
+
+
+def test_english_invoice_keeps_english_labels() -> None:
+    ir = build_document_ir({**QUOTATION, "template_id": "invoice", "locale": "en-US"})
+    assert ir.sections[0].heading == "Items"
+    assert ir.sections[0].tables[0].headers == ["Description", "Qty", "Unit price", "Tax %", "Line total"]
 
 
 def test_unknown_template_is_rejected() -> None:
