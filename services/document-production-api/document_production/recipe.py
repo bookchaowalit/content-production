@@ -20,9 +20,11 @@ MONEY = Decimal("0.01")
 RECIPE_ID = "invoice-v1"
 QUOTATION_RECIPE_ID = "quotation-v1"
 RECIPE_IDS = {"invoice": RECIPE_ID, "quotation": QUOTATION_RECIPE_ID}
+_THAI_COLUMNS = ["รายการ", "จำนวน", "ราคาต่อหน่วย", "ภาษี %", "จำนวนเงิน"]
 _ITEM_LABELS = {
     "default": ("Items", ["Description", "Qty", "Unit price", "Tax %", "Line total"]),
-    "quotation-th": ("รายการเสนอราคา", ["รายการ", "จำนวน", "ราคาต่อหน่วย", "ภาษี %", "จำนวนเงิน"]),
+    "invoice-th": ("รายการที่เรียกเก็บ", _THAI_COLUMNS),
+    "quotation-th": ("รายการเสนอราคา", _THAI_COLUMNS),
 }
 
 
@@ -73,9 +75,8 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest) -> DocumentI
     tax_total = _money(tax_total)
     grand_total = _money(subtotal + tax_total)
     paragraphs = [parsed.notes] if parsed.notes else []
-    # invoice@1 keeps its original English table labels; quotation@1 uses Thai
-    # labels for th-* locales.
-    label_key = "quotation-th" if parsed.template_id == "quotation" and parsed.locale.lower().startswith("th") else "default"
+    # th-* locales get Thai section and column labels; other locales keep English.
+    label_key = f"{parsed.template_id}-th" if parsed.locale.lower().startswith("th") else "default"
     heading, headers = _ITEM_LABELS[label_key]
     section = DocumentSection(
         heading=heading,
