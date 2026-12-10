@@ -79,6 +79,37 @@ calls. A future gateway adapter can fill missing fields only within the
 calculated by the Decimal recipe. A `needs_input` result returns the missing
 field names and does not publish a manifest.
 
+## Writing check before rendering
+
+Every job except transcripts runs the plain-writing checker over the document
+text after the recipe builds the IR and before anything is rendered
+(`document_production/writing.py`). The checker is a pinned, unmodified copy of
+`plain-writing/scripts/check_writing.py` from
+`bookchaowalit/platform-agent-skills` (`document_production/check_writing.py`;
+the commit and sha256 are in `writing.CHECKER_SOURCE`, and
+`tests/test_writing_gate.py` fails if the file changes without them).
+
+- A `high` finding stops the job: template leftovers (`[ระบุ…]`, `TODO`,
+  `TBD`, `{{field}}`) and chatbot phrases (`หวังว่าข้อมูลนี้จะเป็นประโยชน์`,
+  `I hope this helps`). The result is `failed` with
+  `error_code: writing_check_failed`, no artifacts and no manifest; each
+  `qa.issues[]` entry names the field, such as `sections[1].paragraphs[1]`,
+  and how to fix it. The API returns `422` with that code, the CLI exits `2`.
+- Medium and low findings never block; they are recorded in `qa.writing`
+  (score, verdict, counts, up to 20 findings) in the result and the manifest.
+- The checker's layout rules (required sections, summary position, heading and
+  bullet density, length) are not applied: each recipe fixes its own layout.
+- Results carry rule ids, fixed messages and field locations, never the
+  document text.
+- `--writing-gate warn` on `render`, `proposal`, `report`, `spec-sheet` and
+  `brief` renders anyway and records `qa.writing.status: overridden`. Use it
+  only when the owner accepts the text. The gate is part of the request hash,
+  so a `warn` job never replays as an `enforce` one. The HTTP API always
+  enforces.
+
+To update the checker, copy the file from the skill repository's `main`, then
+set `CHECKER_SOURCE["commit"]` and `CHECKER_SOURCE["sha256"]` in `writing.py`.
+
 ## Job history, trace & manual steps
 
 Every render job (all templates; success **and** failure) writes, through the

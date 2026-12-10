@@ -59,7 +59,7 @@ def create_document_job(payload: JobPayload) -> dict[str, Any] | JSONResponse:
     if result.status == "pending":
         return JSONResponse(status_code=202, content=_public_result(result), headers={"Retry-After": "1"})
     if result.status != "accepted":
-        status_code = 422 if result.error_code in {"RequestValidationError", "IdempotencyConflict"} else 500
+        status_code = 422 if result.error_code in {"RequestValidationError", "IdempotencyConflict", "writing_check_failed"} else 500
         raise HTTPException(status_code=status_code, detail={"code": result.error_code or "job_failed", "qa": result.qa})
     return _public_result(result)
 
@@ -76,5 +76,6 @@ def create_document_brief_job(payload: BriefJobPayload) -> dict[str, Any] | JSON
     if result.status == "pending":
         return JSONResponse(status_code=202, content=_public_result(result), headers={"Retry-After": "1"})
     if result.status != "accepted":
-        raise HTTPException(status_code=500, detail={"code": result.error_code or "job_failed", "qa": result.qa})
+        status_code = 422 if result.error_code == "writing_check_failed" else 500
+        raise HTTPException(status_code=status_code, detail={"code": result.error_code or "job_failed", "qa": result.qa})
     return _public_result(result)

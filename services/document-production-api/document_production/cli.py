@@ -23,6 +23,7 @@ from .jobs import (
 )
 from .recipe import RECIPE_IDS
 from .scan_import import IMAGE_KINDS, TesseractOCRAdapter, run_scan_import, source_kind
+from .writing import WRITING_GATES
 
 DEFAULT_BUDGET_ROOT = ".runtime/document-production-ai-budget"
 
@@ -129,6 +130,14 @@ def _parser() -> argparse.ArgumentParser:
     scan.add_argument("--input", required=True, help="path to a JSON scan request (source_pdf or source_file)")
     scan.add_argument("--input-root", required=True, help="root directory containing the source file")
     scan.add_argument("--output", required=True, help="path for the JSON proposal and QA manifest")
+    for command in (render, proposal, spec, report, brief):
+        command.add_argument(
+            "--writing-gate",
+            choices=WRITING_GATES,
+            default="enforce",
+            help="enforce: leftover placeholders or chatbot phrases stop the job before rendering; "
+            "warn: render anyway and record the findings (only when the owner accepts the text)",
+        )
     smoke = commands.add_parser("smoke", help="render a bundled structured sample without provider configuration")
     smoke.add_argument(
         "--output",
@@ -244,20 +253,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
     try:
         if args.command == "brief":
-            result = run_document_brief_job(request, args.output, args.idempotency_key, adapter=adapter)
+            result = run_document_brief_job(request, args.output, args.idempotency_key, adapter=adapter, writing_gate=args.writing_gate)
         elif args.command == "transcript":
             result = run_transcript_job(request, args.output, args.idempotency_key)
         elif args.command == "proposal":
-            result = run_proposal_job(request, args.output, args.idempotency_key)
+            result = run_proposal_job(request, args.output, args.idempotency_key, writing_gate=args.writing_gate)
         elif args.command == "spec-sheet":
-            result = run_spec_sheet_job(request, args.output, args.idempotency_key, image_root=args.image_root)
+            result = run_spec_sheet_job(request, args.output, args.idempotency_key, image_root=args.image_root, writing_gate=args.writing_gate)
         elif args.command == "report":
-            result = run_report_job(request, args.output, args.idempotency_key, chart_root=args.chart_root)
+            result = run_report_job(request, args.output, args.idempotency_key, chart_root=args.chart_root, writing_gate=args.writing_gate)
         else:
             template_id = request.get("template_id") if isinstance(request, dict) else None
             result = run_document_job(
                 request, args.output, args.idempotency_key,
                 recipe_version=RECIPE_IDS.get(str(template_id), RECIPE_IDS["invoice"]),
+                writing_gate=args.writing_gate,
             )
     except IdempotencyConflict as exc:
         print(f"idempotency conflict: {exc}; resend the same input or use a new --idempotency-key", file=sys.stderr)
@@ -270,6 +280,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         missing = result.metadata.get("extraction", {}).get("missing", [])
         print(f"needs_input: provide {', '.join(missing)}", file=sys.stderr)
         return 4
+    if result.error_code == "writing_check_failed":
+        print("writing check failed: fix the text at the listed locations, or rerun with --writing-gate warn if the owner accepts it", file=sys.stderr)
+        return 2
     if result.status != "accepted":
         print(f"validation error: {result.error_code or 'job_failed'}", file=sys.stderr)
         return 2
