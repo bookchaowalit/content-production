@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from document_production.cli import main
 from document_production.recipe import RequestValidationError, build_document_ir
+from document_production.renderers import render_document
 from docx import Document
 
 QUOTATION = {
@@ -31,10 +32,13 @@ def test_quotation_totals_and_thai_labels() -> None:
     assert ir.template_ref == "quotation@1"
     assert ir.assumptions["recipe"] == "quotation-v1"
     assert ir.derived_totals == {"subtotal": "6900.00", "tax_total": "483.00", "grand_total": "7383.00"}
-    section = ir.sections[0]
-    assert section.heading == "รายการเสนอราคา"
-    assert section.tables[0].headers == ["รายการ", "จำนวน", "ราคาต่อหน่วย", "ภาษี %", "จำนวนเงิน"]
-    assert section.paragraphs == ["ราคานี้ยืนราคา 30 วันนับจากวันที่ออกเอกสาร"]
+    items, notes = ir.sections
+    assert items.heading == "รายการเสนอราคา"
+    assert items.tables[0].headers == ["รายการ", "จำนวน", "ราคาต่อหน่วย", "ภาษี %", "จำนวนเงิน"]
+    assert items.paragraphs == []
+    assert notes.heading == "หมายเหตุ"
+    assert notes.paragraphs == ["ราคานี้ยืนราคา 30 วันนับจากวันที่ออกเอกสาร"]
+    assert notes.tables == []
 
 
 def test_thai_invoice_uses_thai_labels() -> None:
@@ -48,6 +52,22 @@ def test_english_invoice_keeps_english_labels() -> None:
     ir = build_document_ir({**QUOTATION, "template_id": "invoice", "locale": "en-US"})
     assert ir.sections[0].heading == "Items"
     assert ir.sections[0].tables[0].headers == ["Description", "Qty", "Unit price", "Tax %", "Line total"]
+    assert ir.sections[1].heading == "Notes"
+
+
+def test_invoice_without_notes_has_only_the_items_section() -> None:
+    request = {key: value for key, value in QUOTATION.items() if key != "notes"}
+    ir = build_document_ir({**request, "template_id": "invoice"})
+    assert [section.heading for section in ir.sections] == ["รายการที่เรียกเก็บ"]
+
+
+def test_notes_render_below_the_totals(tmp_path: Path) -> None:
+    render_document(build_document_ir({**QUOTATION, "template_id": "invoice"}), tmp_path)
+    texts = [paragraph.text for paragraph in Document(str(tmp_path / "document.docx")).paragraphs]
+    totals_at = texts.index("สรุปยอดเงิน")
+    notes_at = texts.index("หมายเหตุ")
+    assert totals_at < notes_at
+    assert texts[notes_at + 1] == "ราคานี้ยืนราคา 30 วันนับจากวันที่ออกเอกสาร"
 
 
 def test_unknown_template_is_rejected() -> None:
