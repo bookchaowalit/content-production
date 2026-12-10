@@ -113,7 +113,7 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
         value=ir.title,
         section="หัวเอกสาร",
     )
-    for line in _header_lines(ir):
+    for index, line in enumerate(_header_lines(ir)):
         label, _ = split_label(line)
         guide.layer("บรรทัดหัวเอกสาร", "Normal paragraph", content=line)
         guide.step(
@@ -122,6 +122,16 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
             value=line,
             section="หัวเอกสาร",
         )
+        if index == 0:
+            for number, detail in enumerate(ir.customer_lines, start=1):
+                after = "8 pt" if number == len(ir.customer_lines) else "0 pt"
+                guide.layer("รายละเอียดลูกค้า", "Normal paragraph (9 pt, สีเทา)", content=detail)
+                guide.step(
+                    f"กด Enter แล้วพิมพ์รายละเอียดลูกค้า: {ISSUER_LINE_PT} pt สีเทา #{MUTED_HEX}, ระยะบรรทัด {ISSUER_LINE_SPACING:g}, ระยะหลังย่อหน้า {after}",
+                    tool="Home ▸ Font ▸ Font Size / Font Color",
+                    value=detail,
+                    section="หัวเอกสาร",
+                )
 
     totals_at = totals_after_section(ir) if ir.derived_totals else None
 

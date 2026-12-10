@@ -50,18 +50,24 @@ def _money_text(value: Decimal) -> str:
     return f"{_money(value):.2f}"
 
 
+def _tax_line(tax_id: str | None, branch: str | None, thai: bool) -> list[str]:
+    """``เลขประจำตัวผู้เสียภาษี: … (สาขา)``, or the branch alone when there is no tax ID."""
+
+    tax_label, branch_label = _ISSUER_LABELS["th" if thai else "default"]
+    if tax_id:
+        return [f"{tax_label}: {tax_id}" + (f" ({branch})" if branch else "")]
+    if branch:
+        return [f"{branch_label}: {branch}"]
+    return []
+
+
 def _issuer(parsed: DocumentRequest, thai: bool, image_root: str | Path | None, assumptions: dict[str, str]) -> DocumentIssuer | None:
     """Letterhead lines as printed: address, tax ID with branch, then the contacts on one line."""
 
     issuer = parsed.issuer
     if issuer is None:
         return None
-    tax_label, branch_label = _ISSUER_LABELS["th" if thai else "default"]
-    lines = list(issuer.address)
-    if issuer.tax_id:
-        lines.append(f"{tax_label}: {issuer.tax_id}" + (f" ({issuer.branch})" if issuer.branch else ""))
-    elif issuer.branch:
-        lines.append(f"{branch_label}: {issuer.branch}")
+    lines = [*issuer.address, *_tax_line(issuer.tax_id, issuer.branch, thai)]
     if issuer.contact:
         lines.append(" · ".join(issuer.contact))
     logo = None
@@ -146,4 +152,5 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         source_refs=[f"request:{parsed.document_id}"],
         assumptions=assumptions,
         issuer=issuer,
+        customer_lines=[*parsed.customer_address, *_tax_line(parsed.customer_tax_id, parsed.customer_branch, thai)],
     )
