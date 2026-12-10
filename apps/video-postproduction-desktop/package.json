@@ -28,9 +28,17 @@
     "electron-squirrel-startup": "1.0.1"
   },
   "overrides": {
-    "minimatch@>=7.0.0 <11.0.1": "^11.0.1",
+    "minimatch@>=7.0.0 <11.0.12": "^11.0.12",
     "@electron/asar@>=4.0.0": {
-      "glob": "14.0.4"
-    }
+      "glob": "14.0.9"
+    },
+    "electron-winstaller": {
+      "@electron/asar": "4.3.4"
+    },
+    "node-gyp": {
+      "tar": "^8.1.7"
+    },
+    "cross-spawn": "^7.1.2",
+    "ws": "^8.23.2"
   }
 }
