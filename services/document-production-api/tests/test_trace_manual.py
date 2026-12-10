@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 
 import docx
+from document_ir import DocumentIR
 from document_production.jobs import run_document_job
+from document_production.renderers import display_cell, totals_lines
 from production_trace import read_history, verify_trace
 from pypdf import PdfReader
 from test_recipe import sample_request
@@ -45,14 +47,15 @@ def test_manual_guide_mirrors_the_ir(tmp_path):
 
     assert "วิธีทำเองด้วย Microsoft Word" in manual
     assert f"`{ir['title']}`" in manual
+    model = DocumentIR.model_validate(ir)
     for section in ir["sections"]:
         assert f"`{section['heading']}`" in manual
         for table in section["tables"]:
             assert " | ".join(table["headers"]) in manual
             for row in table["rows"]:
-                assert " | ".join(row["cells"]) in manual
-    for name, value in ir["derived_totals"].items():
-        assert f"{name}: {value} {ir['currency']}" in manual
+                assert " | ".join(display_cell(model, cell) for cell in row["cells"]) in manual
+    for line in totals_lines(model):
+        assert f"`{line}`" in manual
     assert "Insert ▸ Page Number" in manual
 
 

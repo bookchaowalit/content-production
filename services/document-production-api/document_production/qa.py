@@ -14,7 +14,7 @@ from document_ir import ArtifactRef, DocumentIR
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError, PdfStreamError
 
-from .renderers import amount_in_words_line
+from .renderers import _header_lines, totals_lines
 
 
 @dataclass(frozen=True)
@@ -44,14 +44,9 @@ def _normalize_text(value: str) -> str:
 
 
 def _critical_texts(ir: DocumentIR) -> list[str]:
-    words = amount_in_words_line(ir)
-    return [
-        ir.title,
-        ir.customer_name,
-        ir.issue_date.isoformat(),
-        *[f"{name}: {value} {ir.currency}" for name, value in ir.derived_totals.items()],
-        *([words] if words else []),
-    ]
+    """Text both files must contain exactly as rendered: title, header lines, totals and amount in words."""
+
+    return [ir.title, ir.customer_name, *_header_lines(ir), *totals_lines(ir)]
 
 
 def _docx_text(path: Path) -> str:

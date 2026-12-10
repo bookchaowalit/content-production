@@ -168,7 +168,8 @@ def _docx_paragraph_text(path: Path) -> str:
 def test_transcript_documents_omit_the_invoice_totals_block(tmp_path):
     ir = build_transcript_ir(GOLDEN_REQUEST)
     render_document(ir, tmp_path)
-    assert "Totals" not in _docx_paragraph_text(tmp_path / "document.docx")
+    text = _docx_paragraph_text(tmp_path / "document.docx")
+    assert "Totals" not in text and "สรุปยอดเงิน" not in text
 
 
 def test_invoice_documents_still_publish_the_totals_block(tmp_path):
@@ -188,5 +189,5 @@ def test_invoice_documents_still_publish_the_totals_block(tmp_path):
     ir = build_document_ir(invoice_request)
     render_document(ir, tmp_path)
     text = _docx_paragraph_text(tmp_path / "document.docx")
-    assert "Totals" in text
-    assert "grand_total: 21.40 THB" in text
+    assert "สรุปยอดเงิน" in text
+    assert "ยอดรวมทั้งสิ้น: 21.40 บาท" in text

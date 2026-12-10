@@ -143,8 +143,18 @@ is generated from `examples/invoice-wht-th.json` and checked by
   `quotation@1` adds `withholding_tax` (on the amount before VAT) and
   `net_payable` (= `grand_total − withholding_tax`) to the totals; QA checks the
   subtraction. Requests without it hash and render exactly as before.
-- THB documents in a `th*` locale get `grand_total (ตัวอักษร): (…บาทถ้วน)` after
+- THB documents in a `th*` locale get `จำนวนเงินตัวอักษร: (…บาทถ้วน)` after
   the totals in both files (`thai_text.baht_text`, read like Excel `BAHTTEXT`).
+- The totals block comes right after the priced table, under `สรุปยอดเงิน`
+  (`Totals` in other locales), with readable names (`ยอดรวมก่อนภาษี`,
+  `ภาษีมูลค่าเพิ่ม`, `ยอดรวมทั้งสิ้น`, `หักภาษี ณ ที่จ่าย`, `ยอดชำระสุทธิ`) and
+  `บาท` for THB. Amounts in the files have thousands separators (`18,404.00`),
+  and the issue date reads `11 ธันวาคม 2569` (`11 December 2026` outside `th*`).
+  `ir.json` and `derived_totals` keep the plain values (`18404.00`), and QA does
+  the arithmetic on those. It looks for the lines exactly as rendered
+  (`renderers.totals_lines`, `renderers._header_lines`).
+- `proposal-request.v1` takes optional `prepared_by` and `contact` (up to five
+  lines). They close the proposal under `ผู้เสนอ` (`Prepared by`).
 - The PDF breaks Thai text itself between character clusters
   (`thai_text.wrap_lines`), so a leading vowel never ends a line and a tone
   mark never starts one. It does not break by dictionary words.

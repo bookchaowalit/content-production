@@ -205,6 +205,28 @@
       "maxItems": 20,
       "title": "Terms",
       "type": "array"
+    },
+    "prepared_by": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Prepared By"
+    },
+    "contact": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Contact",
+      "type": "array"
     }
   },
   "required": [
