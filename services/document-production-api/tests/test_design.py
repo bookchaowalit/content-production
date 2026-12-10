@@ -1,10 +1,5 @@
 """Document look: accent colour, labelled header, styled table, right-aligned totals with the amount due."""
 
-from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml.ns import qn
-from test_recipe import sample_request
-
 from document_production.recipe import build_document_ir
 from document_production.renderers import (
     ACCENT_HEX,
@@ -16,6 +11,10 @@ from document_production.renderers import (
     split_label,
     totals_lines,
 )
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml.ns import qn
+from test_recipe import sample_request
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
