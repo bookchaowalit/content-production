@@ -47,7 +47,7 @@ def _critical_texts(ir: DocumentIR) -> list[str]:
     """Text both files must contain exactly as rendered: letterhead, title, header lines, totals and amount in words."""
 
     issuer = [ir.issuer.name, *ir.issuer.lines] if ir.issuer else []
-    return [*issuer, ir.title, ir.customer_name, *_header_lines(ir), *totals_lines(ir)]
+    return [*issuer, ir.title, ir.customer_name, *_header_lines(ir), *ir.customer_lines, *totals_lines(ir)]
 
 
 def _docx_text(path: Path) -> str:

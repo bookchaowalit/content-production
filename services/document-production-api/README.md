@@ -150,9 +150,13 @@ is generated from `examples/invoice-wht-th.json` and checked by
   `image_root` to `run_invoice_job`), after the same sha256/size check as
   spec-sheet images; it is drawn 14 mm tall and at most 50 mm wide. Without an
   image folder the logo is left out and `assumptions.issuer_logo` says so.
-- QA checks every letterhead line in both files. Requests and IRs without
-  `issuer` dump and hash exactly as before. Example:
-  `examples/invoice-issuer-th.json`.
+- Buyer details: `customer_address` (up to 4 lines), `customer_tax_id` and
+  `customer_branch` print under the customer line, small and muted, with the
+  same tax ID label and check digit (`customer_tax_id_invalid`). In the PDF
+  they sit in the left column under `ลูกค้า:`; the number and date stay right.
+- QA checks every letterhead and buyer line in both files. Requests and IRs
+  without these fields dump and hash exactly as before. Example (seller and
+  buyer): `examples/invoice-issuer-th.json`.
 
 ## Thai invoice totals and layout
 

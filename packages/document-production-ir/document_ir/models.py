@@ -87,6 +87,11 @@ class DocumentRequest(ContractModel):
     # Thai withholding tax (ภาษีหัก ณ ที่จ่าย) in percent of the amount before VAT.
     withholding_tax_rate: DecimalInput | None = None
     issuer: IssuerInput | None = None
+    # Buyer details printed under the customer line; a §86/4 full tax invoice
+    # needs the buyer's address and tax ID (with branch) as well as the seller's.
+    customer_address: list[IssuerText] = Field(default_factory=list, max_length=4)
+    customer_tax_id: str | None = Field(default=None, min_length=1, max_length=40)
+    customer_branch: str | None = Field(default=None, min_length=1, max_length=100)
 
     @field_validator("withholding_tax_rate", mode="before")
     @classmethod
@@ -98,9 +103,11 @@ class DocumentRequest(ContractModel):
         # Fields added after v1 shipped are left out when unset, so a request
         # dumps (and hashes for idempotency) exactly as it did before them.
         data: dict[str, Any] = handler(self)
-        for key in ("withholding_tax_rate", "issuer"):
+        for key in ("withholding_tax_rate", "issuer", "customer_tax_id", "customer_branch"):
             if key in data and data[key] is None:
                 del data[key]
+        if data.get("customer_address") == []:
+            del data["customer_address"]
         return data
 
 
@@ -151,13 +158,17 @@ class DocumentIR(ContractModel):
     source_refs: list[str] = Field(default_factory=list)
     assumptions: dict[str, str] = Field(default_factory=dict)
     issuer: DocumentIssuer | None = None
+    # Ready-labelled buyer lines under the customer line (address, tax ID with branch).
+    customer_lines: list[str] = Field(default_factory=list)
 
     @model_serializer(mode="wrap")
-    def _omit_unset_issuer(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        # Documents without an issuer dump exactly as they did before the field existed.
+    def _omit_unset_parties(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # Documents without an issuer or buyer details dump exactly as they did before those fields existed.
         data: dict[str, Any] = handler(self)
         if "issuer" in data and data["issuer"] is None:
             del data["issuer"]
+        if data.get("customer_lines") == []:
+            del data["customer_lines"]
         return data
 
 

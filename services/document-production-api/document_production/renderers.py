@@ -469,7 +469,17 @@ def _render_docx(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
         _add_docx_page_footer(document, ir)
         _docx_letterhead(document, ir)
         document.add_heading(ir.title, level=0)
-        for line in _header_lines(ir):
+        customer, *details = _header_lines(ir)
+        _docx_labelled(document, customer)
+        # Buyer details sit under the customer line, small and muted like the letterhead.
+        for number, line in enumerate(ir.customer_lines, start=1):
+            paragraph = document.add_paragraph()
+            run = paragraph.add_run(line)
+            run.font.size = Pt(ISSUER_LINE_PT)
+            run.font.color.rgb = RGBColor.from_string(MUTED_HEX)
+            paragraph.paragraph_format.line_spacing = ISSUER_LINE_SPACING
+            paragraph.paragraph_format.space_after = Pt(8 if number == len(ir.customer_lines) else 0)
+        for line in details:
             _docx_labelled(document, line)
         # The Totals block follows the priced table; templates without monetary
         # totals (e.g. transcript@1) publish an empty derived_totals mapping.
@@ -676,11 +686,14 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
                 markup = f'<font color="#{MUTED_HEX}" name="{font_name}">{prefix}</font>{markup[len(prefix):]}'
             return Paragraph(markup, style)
 
-        # Header: title over an accent rule; customer on the left, number and date on the right.
+        # Header: title over an accent rule; customer (and buyer details) on the left, number and date on the right.
         half = frame / 2
         customer, *details = _header_lines(ir)
         meta = Table(
-            [[[labelled(customer, strong, half - PDF_CELL_PADDING)], [labelled(line, strong_right, half - PDF_CELL_PADDING) for line in details]]],
+            [[
+                [labelled(customer, strong, half - PDF_CELL_PADDING), *(text(line, issuer_line, half - PDF_CELL_PADDING) for line in ir.customer_lines)],
+                [labelled(line, strong_right, half - PDF_CELL_PADDING) for line in details],
+            ]],
             colWidths=[half, half],
         )
         meta.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (0, 0), 0), ("RIGHTPADDING", (-1, 0), (-1, 0), 0)]))
