@@ -44,9 +44,10 @@ def _normalize_text(value: str) -> str:
 
 
 def _critical_texts(ir: DocumentIR) -> list[str]:
-    """Text both files must contain exactly as rendered: title, header lines, totals and amount in words."""
+    """Text both files must contain exactly as rendered: letterhead, title, header lines, totals and amount in words."""
 
-    return [ir.title, ir.customer_name, *_header_lines(ir), *totals_lines(ir)]
+    issuer = [ir.issuer.name, *ir.issuer.lines] if ir.issuer else []
+    return [*issuer, ir.title, ir.customer_name, *_header_lines(ir), *totals_lines(ir)]
 
 
 def _docx_text(path: Path) -> str:

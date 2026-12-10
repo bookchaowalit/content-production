@@ -137,6 +137,23 @@ is generated from `examples/invoice-wht-th.json` and checked by
 `tests/test_reverse_guide.py` (rewrite with `REVERSE_GUIDES_UPDATE=1`); the flow
 (LOGIC / AI-ASSIST / HUMAN-GATE parts) is `document_production/flow.py`.
 
+## Issuer letterhead
+
+- `issuer` (optional) on `invoice@1` and `quotation@1` prints a letterhead above
+  the title: `name` in bold, then small muted lines for `address` (up to 4
+  lines), `tax_id` with `branch` (`เลขประจำตัวผู้เสียภาษี: … (สำนักงานใหญ่)`, or
+  `Tax ID:` outside `th*` locales) and `contact` (up to 3, joined with ` · `).
+  A 13-digit `tax_id` must pass the Thai check digit (`issuer_tax_id_invalid`);
+  other formats are printed as written.
+- `issuer.logo` names a PNG/JPEG with its `content_hash` and `byte_size`. It is
+  embedded only when the caller passes `--image-root` to `render` (or
+  `image_root` to `run_invoice_job`), after the same sha256/size check as
+  spec-sheet images; it is drawn 14 mm tall and at most 50 mm wide. Without an
+  image folder the logo is left out and `assumptions.issuer_logo` says so.
+- QA checks every letterhead line in both files. Requests and IRs without
+  `issuer` dump and hash exactly as before. Example:
+  `examples/invoice-issuer-th.json`.
+
 ## Thai invoice totals and layout
 
 - `withholding_tax_rate` (optional, above 0 and at most 15) on `invoice@1` and

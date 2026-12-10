@@ -23,7 +23,7 @@ Before this pass (service `docs/PARITY.md`, Word + invoicing software only):
 | Paragraph styles: Title, Heading 1, Normal | Styles gallery | have | — | real Word style names in the DOCX (screen readers and the navigation pane see the headings) | LOGIC |
 | Style look (fonts/colours/spacing of each style), brand theme | Design ▸ Themes, Docs styles | partial | P2 | DOCX `Normal` = Sarabun (**new**); Title/Heading look comes from python-docx's template, so Word 365 and Writer show their own built-ins (see VERIFY) | LOGIC |
 | Multi-level headings, heading numbering, table of contents | multilevel list, References ▸ Table of Contents, Docs TOC | missing | P3 | one heading level per section today | LOGIC |
-| Letterhead: seller name, address, tax ID, logo | header with logo | missing | P2 | a Thai full tax invoice (§86/4) needs seller and buyer tax IDs, so the engine does not claim "ใบกำกับภาษี" | LOGIC |
+| Letterhead: seller name, address, tax ID, logo | header with logo | **have (new)** | — | `issuer` on `invoice@1`/`quotation@1`: name, address, tax ID + branch (Thai check digit), contacts, a verified logo with `--image-root`; QA checks every line. Buyer tax ID and address are still missing, so the engine does not claim "ใบกำกับภาษี" (§86/4) | LOGIC |
 | Page setup A4 + margins | Layout ▸ Size / Margins | **have (new)** | — | PDF was A4; the DOCX was US Letter until this pass (found by the reverse guide run) | LOGIC |
 | Footer with document id + page number | Insert ▸ Page Number | have | — | DOCX PAGE field and PDF canvas footer, every page | LOGIC |
 | "Page X of Y", header text | NUMPAGES field, Docs page count | missing | P3 | | LOGIC |
@@ -92,11 +92,16 @@ Spec: [2026-11-12-documents-parity.md](../superpowers/specs/2026-11-12-documents
    `test_docx_declares_the_thai_font_the_word_guide_names`.
 5. **Flow + reverse guide**: `document_production/flow.py`,
    `tests/test_reverse_guide.py::test_word_reverse_guide_matches_engine`.
+6. **Issuer letterhead** (`issuer` on `document-request.v1`, optional; unset
+   requests and IRs dump and hash exactly as before): name, address, tax ID with
+   branch, contacts and a verified logo above the title in DOCX and PDF, in QA and
+   in the Word guide. Tests: `tests/test_issuer.py` (check digit, labels, logo
+   hash/size and box, rendering order, job with and without `--image-root`, guide).
 
 ## Roadmap (prioritised)
 
-1. P2 — Letterhead and seller/buyer tax IDs, so the invoice template can be a
-   §86/4 full tax invoice; running numbers and draft/issued/void status.
+1. P2 — Buyer tax ID and address (the seller letterhead is done), so the invoice
+   template can be a §86/4 full tax invoice; running numbers and draft/issued/void status.
 2. P2 — Discounts and deposits in the recipe (QA arithmetic extended the same way as withholding).
 3. P2 — Accessibility: image alt text, `w:lang` = th-TH, tagged PDF; then PDF/A with veraPDF.
 4. P2 — Signature line placeholder in the DOCX and a signature field in the PDF.

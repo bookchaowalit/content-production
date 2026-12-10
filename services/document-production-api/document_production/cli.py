@@ -16,12 +16,12 @@ from .jobs import (
     IdempotencyConflict,
     run_document_brief_job,
     run_document_job,
+    run_invoice_job,
     run_proposal_job,
     run_report_job,
     run_spec_sheet_job,
     run_transcript_job,
 )
-from .recipe import RECIPE_IDS
 from .scan_import import IMAGE_KINDS, TesseractOCRAdapter, run_scan_import, source_kind
 from .writing import WRITING_GATES
 
@@ -90,6 +90,7 @@ def _parser() -> argparse.ArgumentParser:
     render.add_argument("--input", required=True, help="path to a structured JSON request")
     render.add_argument("--output", required=True, help="local output directory")
     render.add_argument("--idempotency-key", required=True)
+    render.add_argument("--image-root", default=None, help="folder with the issuer logo named in issuer.logo")
     transcript = commands.add_parser("transcript", help="render a verbatim timestamped transcript document request")
     transcript.add_argument("--input", required=True, help="path to a transcript-document-request.v1 JSON payload")
     transcript.add_argument("--output", required=True, help="local output directory")
@@ -263,12 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "report":
             result = run_report_job(request, args.output, args.idempotency_key, chart_root=args.chart_root, writing_gate=args.writing_gate)
         else:
-            template_id = request.get("template_id") if isinstance(request, dict) else None
-            result = run_document_job(
-                request, args.output, args.idempotency_key,
-                recipe_version=RECIPE_IDS.get(str(template_id), RECIPE_IDS["invoice"]),
-                writing_gate=args.writing_gate,
-            )
+            result = run_invoice_job(request, args.output, args.idempotency_key, image_root=args.image_root, writing_gate=args.writing_gate)
     except IdempotencyConflict as exc:
         print(f"idempotency conflict: {exc}; resend the same input or use a new --idempotency-key", file=sys.stderr)
         return 5

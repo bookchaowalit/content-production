@@ -20,6 +20,15 @@ def _issue(code: str, path: str, message: str) -> ValidationIssue:
     return ValidationIssue(code=code, path=path, message=message)
 
 
+def thai_tax_id_valid(digits: str) -> bool:
+    """Check digit of a 13-digit Thai tax ID: weights 13..2 on the first 12 digits."""
+
+    if len(digits) != 13 or not digits.isdigit():
+        return False
+    total = sum(int(digit) * (13 - index) for index, digit in enumerate(digits[:12]))
+    return (11 - total % 11) % 10 == int(digits[12])
+
+
 def validate_request(request: Mapping[str, Any] | DocumentRequest) -> list[ValidationIssue]:
     """Return stable, actionable issues without mutating the supplied value."""
 
@@ -53,6 +62,12 @@ def validate_request(request: Mapping[str, Any] | DocumentRequest) -> list[Valid
         issues.append(_issue("line_item_limit_exceeded", "line_items", "line_items cannot exceed 100 items"))
     if not parsed.line_items:
         issues.append(_issue("line_items_required", "line_items", "at least one line item is required"))
+
+    if parsed.issuer is not None and parsed.issuer.tax_id is not None:
+        digits = "".join(char for char in parsed.issuer.tax_id if char not in " -")
+        # Only 13-digit values are treated as Thai tax IDs; other formats pass as written.
+        if len(digits) == 13 and digits.isdigit() and not thai_tax_id_valid(digits):
+            issues.append(_issue("issuer_tax_id_invalid", "issuer.tax_id", "this 13-digit Thai tax ID fails its check digit; check it for a typo"))
 
     rate = parsed.withholding_tax_rate
     if rate is not None and not Decimal(0) < rate <= MAX_WITHHOLDING_RATE:

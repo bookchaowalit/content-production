@@ -1,13 +1,15 @@
 """Manual-reproduction guide for Documents: how to build the same file in Microsoft Word.
 
 The steps mirror :func:`document_production.renderers._render_docx` exactly
-(margins, accent colour, heading levels, header lines, ``Table Grid`` tables with an
+(margins, accent colour, letterhead, heading levels, header lines, ``Table Grid`` tables with an
 accent header row, 6.3-inch images, right-aligned Totals block after the priced table), so a
 person following them by hand gets the same structure and look as ``document.docx``; the totals
 are copied from the engine, never recalculated.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from document_ir import DocumentIR
 from production_trace import ManualGuide
@@ -16,6 +18,11 @@ from .renderers import (
     ACCENT_HEX,
     DOCX_FONT,
     DOCX_SIDE_MARGIN_INCHES,
+    ISSUER_LINE_PT,
+    ISSUER_LINE_SPACING,
+    ISSUER_NAME_PT,
+    LOGO_HEIGHT_MM,
+    LOGO_MAX_WIDTH_MM,
     MUTED_HEX,
     RULE_HEX,
     TINT_HEX,
@@ -73,8 +80,39 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
     guide.step("แทรกเลขหน้า ณ ตำแหน่งเคอร์เซอร์", tool="Insert ▸ Page Number ▸ Current Position ▸ Plain Number", section="ตั้งค่าหน้า")
     guide.step("ปิดส่วนท้าย", tool="Header & Footer ▸ Close Header and Footer", section="ตั้งค่าหน้า")
 
-    guide.layer("ชื่อเอกสาร", "Title (Heading 0)", content=ir.title, position="บนสุด")
-    guide.step("พิมพ์ชื่อเอกสาร แล้วเลือกสไตล์ Title", tool="Home ▸ Styles ▸ Title", target="บรรทัดแรก", value=ir.title, section="หัวเอกสาร")
+    if ir.issuer is not None:
+        issuer = ir.issuer
+        guide.layer("หัวจดหมาย (ผู้ออกเอกสาร)", "Normal paragraphs", content=" / ".join([issuer.name, *issuer.lines]), position="บนสุด เหนือชื่อเอกสาร")
+        if issuer.logo is not None:
+            guide.step(
+                f"แทรกโลโก้ แล้วตั้งความสูง {LOGO_HEIGHT_MM:g} มม. โดยล็อกสัดส่วนไว้ (ถ้ากว้างเกิน {LOGO_MAX_WIDTH_MM:g} มม. ให้ตั้งความกว้าง {LOGO_MAX_WIDTH_MM:g} มม. แทน)",
+                tool="Insert ▸ Pictures ▸ This Device… แล้ว Picture Format ▸ Size",
+                value=Path(issuer.logo.path).name,
+                section="หัวจดหมาย",
+            )
+        guide.step(
+            f"พิมพ์ชื่อผู้ออกเอกสาร ตัวหนา {ISSUER_NAME_PT} pt (สไตล์ Normal, ระยะบรรทัด {ISSUER_LINE_SPACING:g}, ระยะหลังย่อหน้า 0 pt)",
+            tool="Home ▸ Font ▸ Bold / Font Size",
+            target="บรรทัดแรก" if issuer.logo is None else "บรรทัดถัดจากโลโก้",
+            value=issuer.name,
+            section="หัวจดหมาย",
+        )
+        for number, line in enumerate(issuer.lines, start=1):
+            after = "12 pt" if number == len(issuer.lines) else "0 pt"
+            guide.step(
+                f"กด Enter แล้วพิมพ์รายละเอียดผู้ออกเอกสาร: {ISSUER_LINE_PT} pt สีเทา #{MUTED_HEX}, ระยะบรรทัด {ISSUER_LINE_SPACING:g}, ระยะหลังย่อหน้า {after}",
+                tool="Home ▸ Font ▸ Font Size / Font Color",
+                value=line,
+                section="หัวจดหมาย",
+            )
+    guide.layer("ชื่อเอกสาร", "Title (Heading 0)", content=ir.title, position="บนสุด" if ir.issuer is None else "ใต้หัวจดหมาย")
+    guide.step(
+        "พิมพ์ชื่อเอกสาร แล้วเลือกสไตล์ Title",
+        tool="Home ▸ Styles ▸ Title",
+        target="บรรทัดแรก" if ir.issuer is None else "บรรทัดถัดจากหัวจดหมาย",
+        value=ir.title,
+        section="หัวเอกสาร",
+    )
     for line in _header_lines(ir):
         label, _ = split_label(line)
         guide.layer("บรรทัดหัวเอกสาร", "Normal paragraph", content=line)

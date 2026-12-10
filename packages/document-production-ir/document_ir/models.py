@@ -47,6 +47,31 @@ class LineItemInput(ContractModel):
         return Decimal(str(value))
 
 
+IssuerText = Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class IssuerLogoInput(ContractModel):
+    """A PNG/JPEG logo in the caller's image folder, checked by sha256 and size before it is embedded."""
+
+    name: str = Field(min_length=1, max_length=255, pattern=r"^[^/\\:]+$")
+    media_type: Literal["image/png", "image/jpeg"]
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    byte_size: int = Field(ge=1)
+
+
+class IssuerInput(ContractModel):
+    """Who issues the document, printed as a letterhead above the title."""
+
+    name: IssuerText
+    address: list[IssuerText] = Field(default_factory=list, max_length=4)
+    # Thai tax ID (เลขประจำตัวผู้เสียภาษี); a 13-digit value must pass the check digit.
+    tax_id: str | None = Field(default=None, min_length=1, max_length=40)
+    # e.g. "สำนักงานใหญ่" or "สาขาที่ 00001", printed after the tax ID.
+    branch: str | None = Field(default=None, min_length=1, max_length=100)
+    contact: list[IssuerText] = Field(default_factory=list, max_length=3)
+    logo: IssuerLogoInput | None = None
+
+
 class DocumentRequest(ContractModel):
     schema_version: str = "document-request.v1"
     template_id: str
@@ -61,6 +86,7 @@ class DocumentRequest(ContractModel):
     notes: str | None = None
     # Thai withholding tax (ภาษีหัก ณ ที่จ่าย) in percent of the amount before VAT.
     withholding_tax_rate: DecimalInput | None = None
+    issuer: IssuerInput | None = None
 
     @field_validator("withholding_tax_rate", mode="before")
     @classmethod
@@ -72,8 +98,9 @@ class DocumentRequest(ContractModel):
         # Fields added after v1 shipped are left out when unset, so a request
         # dumps (and hashes for idempotency) exactly as it did before them.
         data: dict[str, Any] = handler(self)
-        if data.get("withholding_tax_rate", 0) is None:
-            del data["withholding_tax_rate"]
+        for key in ("withholding_tax_rate", "issuer"):
+            if key in data and data[key] is None:
+                del data[key]
         return data
 
 
@@ -102,6 +129,14 @@ class DocumentSection(ContractModel):
     images: list[DocumentImage] = Field(default_factory=list)
 
 
+class DocumentIssuer(ContractModel):
+    """The letterhead as printed: name, ready-labelled lines (address, tax ID, contact) and an optional logo."""
+
+    name: str
+    lines: list[str] = Field(default_factory=list)
+    logo: DocumentImage | None = None
+
+
 class DocumentIR(ContractModel):
     schema_version: str = "document-ir.v1"
     document_id: str
@@ -115,6 +150,15 @@ class DocumentIR(ContractModel):
     derived_totals: dict[str, str]
     source_refs: list[str] = Field(default_factory=list)
     assumptions: dict[str, str] = Field(default_factory=dict)
+    issuer: DocumentIssuer | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_issuer(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # Documents without an issuer dump exactly as they did before the field existed.
+        data: dict[str, Any] = handler(self)
+        if "issuer" in data and data["issuer"] is None:
+            del data["issuer"]
+        return data
 
 
 class ArtifactRef(ContractModel):

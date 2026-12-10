@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
 from typing import Any
 
 from document_ir import (
     DocumentIR,
+    DocumentIssuer,
     DocumentRequest,
     DocumentRow,
     DocumentSection,
@@ -27,6 +29,8 @@ _ITEM_LABELS = {
     "quotation-th": ("รายการเสนอราคา", _THAI_COLUMNS),
 }
 _NOTES_HEADINGS = {"default": "Notes", "th": "หมายเหตุ"}
+# (tax ID label, branch label) for the letterhead.
+_ISSUER_LABELS = {"default": ("Tax ID", "Branch"), "th": ("เลขประจำตัวผู้เสียภาษี", "สาขา")}
 
 
 class RequestValidationError(ValueError):
@@ -46,8 +50,37 @@ def _money_text(value: Decimal) -> str:
     return f"{_money(value):.2f}"
 
 
-def build_document_ir(request: Mapping[str, Any] | DocumentRequest) -> DocumentIR:
-    """Normalize and calculate a request without model calls or side effects."""
+def _issuer(parsed: DocumentRequest, thai: bool, image_root: str | Path | None, assumptions: dict[str, str]) -> DocumentIssuer | None:
+    """Letterhead lines as printed: address, tax ID with branch, then the contacts on one line."""
+
+    issuer = parsed.issuer
+    if issuer is None:
+        return None
+    tax_label, branch_label = _ISSUER_LABELS["th" if thai else "default"]
+    lines = list(issuer.address)
+    if issuer.tax_id:
+        lines.append(f"{tax_label}: {issuer.tax_id}" + (f" ({issuer.branch})" if issuer.branch else ""))
+    elif issuer.branch:
+        lines.append(f"{branch_label}: {issuer.branch}")
+    if issuer.contact:
+        lines.append(" · ".join(issuer.contact))
+    logo = None
+    if issuer.logo is not None:
+        if image_root is None:
+            assumptions["issuer_logo"] = "not embedded: no image folder was given"
+        else:
+            from .images import resolve_logo  # images imports this module
+
+            logo = resolve_logo(issuer.logo, image_root)
+    return DocumentIssuer(name=issuer.name, lines=lines, logo=logo)
+
+
+def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_root: str | Path | None = None) -> DocumentIR:
+    """Normalize and calculate a request without model calls or side effects.
+
+    ``image_root`` is the folder holding the issuer's logo; without it the logo
+    is left out and the IR records that in ``assumptions``.
+    """
 
     parsed = request if isinstance(request, DocumentRequest) else DocumentRequest.model_validate(request)
     issues = validate_request(parsed)
@@ -99,6 +132,7 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest) -> DocumentI
         derived_totals["withholding_tax"] = _money_text(withholding)
         derived_totals["net_payable"] = _money_text(grand_total - withholding)
         assumptions["withholding_tax_rate"] = f"{parsed.withholding_tax_rate:g}"
+    issuer = _issuer(parsed, thai, image_root, assumptions)
     return DocumentIR(
         document_id=parsed.document_id,
         template_ref=f"{parsed.template_id}@{parsed.template_version}",
@@ -111,4 +145,5 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest) -> DocumentI
         derived_totals=derived_totals,
         source_refs=[f"request:{parsed.document_id}"],
         assumptions=assumptions,
+        issuer=issuer,
     )

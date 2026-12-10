@@ -25,6 +25,7 @@ from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
@@ -225,6 +226,24 @@ def _set_docx_column_widths(ir: DocumentIR, table: Any, text_width: int) -> None
         table_width.set(qn("w:w"), str(total // 635))  # EMU → twentieths of a point
 
 
+# Letterhead logo box: 14 mm tall, at most 50 mm wide, aspect ratio kept.
+LOGO_HEIGHT_MM = 14.0
+LOGO_MAX_WIDTH_MM = 50.0
+ISSUER_NAME_PT = 12
+ISSUER_LINE_PT = 9
+ISSUER_LINE_SPACING = 1.15
+
+
+def logo_size_mm(path: str) -> tuple[float, float]:
+    """Width and height in mm that fit the logo box without distorting it."""
+
+    width, height = ImageReader(path).getSize()
+    fitted = LOGO_HEIGHT_MM * width / height
+    if fitted <= LOGO_MAX_WIDTH_MM:
+        return fitted, LOGO_HEIGHT_MM
+    return LOGO_MAX_WIDTH_MM, LOGO_MAX_WIDTH_MM * height / width
+
+
 def _verified_image(image: DocumentImage) -> str:
     """Re-hash an embedded image right before rendering so a swapped file is never used."""
 
@@ -404,6 +423,36 @@ def _docx_amount_due(paragraph: Any) -> None:
     properties.insert_element_before(_shading(TINT_HEX), *_AFTER_PBDR[1:])
 
 
+def _docx_letterhead(document: Any, ir: DocumentIR) -> None:
+    """Logo, then the issuer's name in bold and its details small and muted, above the title."""
+
+    issuer = ir.issuer
+    if issuer is None:
+        return
+    if issuer.logo is not None:
+        path = _verified_image(issuer.logo)
+        width, height = logo_size_mm(path)
+        document.add_picture(path, width=Mm(width), height=Mm(height))
+        document.paragraphs[-1].paragraph_format.space_after = Pt(4)
+    name = document.add_paragraph()
+    run = name.add_run(issuer.name)
+    run.bold = True
+    run.font.size = Pt(ISSUER_NAME_PT)
+    added = [name]
+    for line in issuer.lines:
+        paragraph = document.add_paragraph()
+        run = paragraph.add_run(line)
+        run.font.size = Pt(ISSUER_LINE_PT)
+        run.font.color.rgb = RGBColor.from_string(MUTED_HEX)
+        added.append(paragraph)
+    for paragraph in added:
+        paragraph.paragraph_format.space_after = Pt(0)
+        # Thai vowels and tone marks need room above and below at small sizes.
+        paragraph.paragraph_format.line_spacing = ISSUER_LINE_SPACING
+        paragraph.paragraph_format.keep_with_next = True
+    added[-1].paragraph_format.space_after = Pt(12)
+
+
 def _render_docx(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
     temporary, final = _atomic_path(output_dir, "document.docx")
     try:
@@ -418,6 +467,7 @@ def _render_docx(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
         _set_docx_font(document)
         _set_docx_styles(document)
         _add_docx_page_footer(document, ir)
+        _docx_letterhead(document, ir)
         document.add_heading(ir.title, level=0)
         for line in _header_lines(ir):
             _docx_labelled(document, line)
@@ -609,6 +659,8 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
         head_cell_right = ParagraphStyle("DocumentHeadCellRight", parent=head_cell, alignment=TA_RIGHT)
         amount_due = ParagraphStyle("DocumentAmountDue", parent=strong_right, fontSize=13, leading=19, textColor=accent)
         small_right = ParagraphStyle("DocumentSmallRight", parent=body_right, fontSize=9, leading=13, textColor=muted)
+        issuer_name = ParagraphStyle("DocumentIssuerName", parent=strong, fontSize=ISSUER_NAME_PT, leading=17)
+        issuer_line = ParagraphStyle("DocumentIssuerLine", parent=body, fontSize=ISSUER_LINE_PT, leading=12.5, textColor=muted)
         frame = PDF_FRAME_WIDTH
 
         def text(value: str, style: ParagraphStyle, width: float | None = frame) -> Paragraph:
@@ -632,7 +684,17 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
             colWidths=[half, half],
         )
         meta.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (0, 0), 0), ("RIGHTPADDING", (-1, 0), (-1, 0), 0)]))
-        story: list[Any] = [
+        story: list[Any] = []
+        if ir.issuer is not None:
+            # Letterhead: logo, then the issuer's name in bold and its details small and muted.
+            if ir.issuer.logo is not None:
+                path = _verified_image(ir.issuer.logo)
+                width, height = logo_size_mm(path)
+                story += [Image(path, width=width * mm, height=height * mm, hAlign="LEFT"), Spacer(1, 2 * mm)]
+            story.append(text(ir.issuer.name, issuer_name))
+            story += [text(line, issuer_line) for line in ir.issuer.lines]
+            story.append(Spacer(1, 5 * mm))
+        story += [
             text(ir.title, title_style),
             HRFlowable(width="100%", thickness=1.5, color=accent, spaceBefore=1 * mm, spaceAfter=3 * mm),
             meta,
