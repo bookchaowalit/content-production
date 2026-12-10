@@ -66,8 +66,9 @@ Counts now: 19 have, 6 partial, 11 missing, 2 out of scope (—); open P1: 0.
 Spec: [2026-11-12-documents-parity.md](../superpowers/specs/2026-11-12-documents-parity.md).
 
 1. **Amount in Thai words** (`thai_text.baht_text`, `renderers.amount_in_words_line`):
-   `grand_total (ตัวอักษร): (…บาทถ้วน)` after the totals of every THB document in a
-   `th*` locale, in DOCX, PDF, QA and the Word guide. Tests:
+   `จำนวนเงินตัวอักษร: (…บาทถ้วน)` after the totals of every THB document in a
+   `th*` locale, in DOCX, PDF, QA and the Word guide (until 2026-12-11 the line read
+   `grand_total (ตัวอักษร): …`). Tests:
    `tests/test_thai_text.py::test_baht_text_reads_thai_amounts` (15 readings),
    `test_baht_text_rejects_negative_amounts`,
    `tests/test_thai_totals.py::test_amount_in_words_only_for_thai_baht_documents`,

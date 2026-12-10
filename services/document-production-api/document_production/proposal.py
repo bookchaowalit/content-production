@@ -25,6 +25,7 @@ from document_ir import (
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .recipe import _money, _money_text
+from .renderers import display_date
 
 PROPOSAL_RECIPE_ID = "proposal-v1"
 PROPOSAL_REQUEST_SCHEMA_VERSION = "proposal-request.v1"
@@ -33,12 +34,12 @@ PROPOSAL_REQUEST_SCHEMA_PATH = SERVICE_ROOT / "schemas" / "proposal-request.v1.s
 
 _THAI = {
     "objective": "วัตถุประสงค์", "scope": "ขอบเขตงาน", "deliverables": "สิ่งที่ส่งมอบ", "timeline": "ระยะเวลาดำเนินงาน",
-    "pricing": "ค่าใช้จ่าย", "terms": "เงื่อนไข", "valid": "ข้อเสนอนี้มีผลถึงวันที่ {date}",
+    "pricing": "ค่าใช้จ่าย", "terms": "เงื่อนไข", "valid": "ข้อเสนอนี้มีผลถึงวันที่ {date}", "prepared_by": "ผู้เสนอ",
     "columns": ["รายการ", "จำนวน", "ราคาต่อหน่วย", "ภาษี %", "จำนวนเงิน"],
 }
 _ENGLISH = {
     "objective": "Objective", "scope": "Scope", "deliverables": "Deliverables", "timeline": "Timeline",
-    "pricing": "Pricing", "terms": "Terms", "valid": "This proposal is valid until {date}",
+    "pricing": "Pricing", "terms": "Terms", "valid": "This proposal is valid until {date}", "prepared_by": "Prepared by",
     "columns": ["Item", "Qty", "Unit price", "Tax %", "Amount"],
 }
 
@@ -76,6 +77,8 @@ class ProposalRequest(BaseModel):
     timeline: list[Milestone] = Field(default_factory=list, max_length=20)
     line_items: list[LineItemInput] = Field(min_length=1, max_length=100)
     terms: list[str] = Field(default_factory=list, max_length=20)
+    prepared_by: str | None = Field(default=None, min_length=1, max_length=200)
+    contact: list[str] = Field(default_factory=list, max_length=5)
 
     @model_validator(mode="after")
     def _valid_after_issue(self) -> ProposalRequest:
@@ -111,7 +114,7 @@ def build_proposal_ir(request: Mapping[str, Any] | ProposalRequest) -> DocumentI
     sections.append(DocumentSection(heading=str(labels["scope"]), paragraphs=_numbered(parsed.scope)))
     if parsed.deliverables:
         sections.append(DocumentSection(heading=str(labels["deliverables"]), paragraphs=_numbered(
-            [f"{item.name} — {item.description}" if item.description else item.name for item in parsed.deliverables])))
+            [f"{item.name}: {item.description}" if item.description else item.name for item in parsed.deliverables])))
     if parsed.timeline:
         sections.append(DocumentSection(heading=str(labels["timeline"]), paragraphs=_numbered(
             [f"{item.phase}: {item.duration}" for item in parsed.timeline])))
@@ -121,9 +124,12 @@ def build_proposal_ir(request: Mapping[str, Any] | ProposalRequest) -> DocumentI
     ))
     terms = list(parsed.terms)
     if parsed.valid_until is not None:
-        terms.append(str(labels["valid"]).format(date=parsed.valid_until.isoformat()))
+        terms.append(str(labels["valid"]).format(date=display_date(parsed.valid_until, parsed.locale)))
     if terms:
         sections.append(DocumentSection(heading=str(labels["terms"]), paragraphs=_numbered(terms)))
+    sender = [*([parsed.prepared_by] if parsed.prepared_by else []), *parsed.contact]
+    if sender:
+        sections.append(DocumentSection(heading=str(labels["prepared_by"]), paragraphs=sender))
 
     return DocumentIR(
         document_id=parsed.document_id,

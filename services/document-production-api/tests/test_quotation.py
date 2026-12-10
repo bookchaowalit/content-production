@@ -58,4 +58,4 @@ def test_cli_renders_quotation(tmp_path: Path, capsys: pytest.CaptureFixture[str
     manifest = json.loads((job_dir / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["recipe"] == "quotation-v1"
     text = " ".join(paragraph.text for paragraph in Document(str(job_dir / "document.docx")).paragraphs)
-    assert "ลูกค้า: ร้านตัวอย่าง" in text and "grand_total: 7383.00 THB" in text
+    assert "ลูกค้า: ร้านตัวอย่าง" in text and "ยอดรวมทั้งสิ้น: 7,383.00 บาท" in text

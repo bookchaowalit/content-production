@@ -2,7 +2,7 @@
 
 The steps mirror :func:`document_production.renderers._render_docx` exactly
 (margins, heading levels, header lines, ``Table Grid`` tables, 6.3-inch images,
-Totals block), so a person following them by hand gets the same structure as
+Totals block after the priced table), so a person following them by hand gets the same structure as
 ``document.docx``; the totals are copied from the engine, never recalculated.
 """
 
@@ -16,7 +16,10 @@ from .renderers import (
     DOCX_SIDE_MARGIN_INCHES,
     _footer_label,
     _header_lines,
-    amount_in_words_line,
+    display_cell,
+    totals_after_section,
+    totals_heading,
+    totals_lines,
 )
 
 
@@ -62,6 +65,17 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
         guide.layer("บรรทัดหัวเอกสาร", "Normal paragraph", content=line)
         guide.step("กด Enter แล้วพิมพ์บรรทัดหัวเอกสาร (สไตล์ Normal)", tool="Home ▸ Styles ▸ Normal", value=line, section="หัวเอกสาร")
 
+    totals_at = totals_after_section(ir) if ir.derived_totals else None
+
+    def add_totals() -> None:
+        heading = totals_heading(ir)
+        guide.layer(heading, "Heading 1 + paragraphs", content=", ".join(ir.derived_totals))
+        guide.step(f"พิมพ์หัวข้อ {heading} แล้วเลือก Heading 1", tool="Home ▸ Styles ▸ Heading 1", value=heading, section="ยอดรวม")
+        for line in totals_lines(ir):
+            guide.step("พิมพ์ยอดตามที่เครื่องมือคำนวณ (อย่าคำนวณใหม่เอง)", value=line, section="ยอดรวม")
+
+    if totals_at == -1:
+        add_totals()
     for index, section in enumerate(ir.sections, start=1):
         label = f"ส่วนที่ {index}: {section.heading}"
         guide.layer(section.heading, "Heading 1", content=f"{len(section.paragraphs)} ย่อหน้า, {len(section.tables)} ตาราง, {len(section.images)} รูป")
@@ -80,36 +94,21 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
             guide.step("เลือกสไตล์ตาราง", tool="Table Design ▸ Table Styles ▸ Table Grid", target="ตารางที่เพิ่งแทรก", section=label)
             guide.step("พิมพ์หัวคอลัมน์ในแถวแรก (กด Tab เพื่อไปช่องถัดไป)", target="แถว 1", value=" | ".join(table.headers), section=label)
             for row_number, row in enumerate(table.rows, start=2):
-                guide.step(f"พิมพ์ข้อมูลแถว {row_number}", target=f"แถว {row_number}", value=" | ".join(row.cells), section=label)
+                cells = [display_cell(ir, value) for value in row.cells]
+                guide.step(f"พิมพ์ข้อมูลแถว {row_number}", target=f"แถว {row_number}", value=" | ".join(cells), section=label)
         for image in section.images:
             guide.layer("รูปภาพ", "Inline picture", content=image.path.split("/")[-1], position='กว้าง 6.3"')
             guide.step("แทรกรูป", tool="Insert ▸ Pictures ▸ This Device…", value=image.path.split("/")[-1], section=label)
             guide.step("ตั้งความกว้างรูป (ล็อกสัดส่วน)", tool="Picture Format ▸ Size ▸ Width", value='6.3"', section=label)
             if image.caption:
                 guide.step("พิมพ์คำบรรยายใต้รูป (สไตล์ Normal)", value=image.caption, section=label)
-
-    if ir.derived_totals:
-        guide.layer("Totals", "Heading 1 + paragraphs", content=", ".join(ir.derived_totals))
-        guide.step("พิมพ์หัวข้อ Totals แล้วเลือก Heading 1", tool="Home ▸ Styles ▸ Heading 1", value="Totals", section="ยอดรวม")
-        for name, value in ir.derived_totals.items():
-            guide.step(
-                "พิมพ์ยอดตามที่เครื่องมือคำนวณ (อย่าคำนวณใหม่เอง)",
-                value=f"{name}: {value} {ir.currency}",
-                section="ยอดรวม",
-            )
-        words = amount_in_words_line(ir)
-        if words:
-            guide.step(
-                "พิมพ์จำนวนเงินเป็นตัวอักษรตามที่เครื่องมือเขียน (สไตล์ Normal)",
-                value=words,
-                note="ยอด grand_total อ่านเป็นภาษาไทย แบบเดียวกับฟังก์ชัน BAHTTEXT ของ Excel",
-                section="ยอดรวม",
-            )
+        if index - 1 == totals_at:
+            add_totals()
 
     guide.step("บันทึกเป็น Word", tool="File ▸ Save As", value="document.docx", section="บันทึกและส่งออก")
     guide.step("ส่งออก PDF", tool="File ▸ Export ▸ Create PDF/XPS", value="document.pdf", section="บันทึกและส่งออก")
     guide.checks = [
-        f"มี {len(ir.sections)} หัวข้อระดับ Heading 1" + (" + Totals" if ir.derived_totals else ""),
+        f"มี {len(ir.sections)} หัวข้อระดับ Heading 1" + (f" + {totals_heading(ir)}" if ir.derived_totals else ""),
         "ตัวเลขทุกตัวตรงกับ `document.docx` ที่เครื่องมือสร้าง (เปิดคู่กันแล้วเทียบ)",
         "ภาษาไทยไม่มีสี่เหลี่ยม/ตัวอักษรเพี้ยนใน PDF",
     ]

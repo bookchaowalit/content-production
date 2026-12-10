@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import tempfile
 from collections.abc import Mapping
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -28,6 +30,7 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.platypus import (
     Image,
+    KeepTogether,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -44,6 +47,33 @@ DOCX_SIDE_MARGIN_INCHES = 1.25
 # Word guide tells the person to set the same one. Headings inherit the Thai face.
 DOCX_FONT = "Sarabun"
 
+THAI_MONTHS = (
+    "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+    "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
+)
+ENGLISH_MONTHS = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+# Names shown for derived_totals keys; an unknown key is shown as it is.
+TOTAL_LABELS = {
+    "th": {
+        "subtotal": "ยอดรวมก่อนภาษี",
+        "tax_total": "ภาษีมูลค่าเพิ่ม",
+        "grand_total": "ยอดรวมทั้งสิ้น",
+        "withholding_tax": "หักภาษี ณ ที่จ่าย",
+        "net_payable": "ยอดชำระสุทธิ",
+    },
+    "en": {
+        "subtotal": "Subtotal",
+        "tax_total": "Tax",
+        "grand_total": "Total",
+        "withholding_tax": "Withholding tax",
+        "net_payable": "Net payable",
+    },
+}
+_MONEY_TEXT = re.compile(r"-?\d+\.\d{2}")
+
 
 class RenderError(RuntimeError):
     """Raised when a deterministic artifact cannot be rendered."""
@@ -57,12 +87,74 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def is_thai_locale(locale: str) -> bool:
+    return locale.lower().startswith("th")
+
+
+def display_date(value: date, locale: str) -> str:
+    """``2026-12-11`` → ``11 ธันวาคม 2569`` (Buddhist year) for th-* locales, else ``11 December 2026``."""
+
+    if is_thai_locale(locale):
+        return f"{value.day} {THAI_MONTHS[value.month - 1]} {value.year + 543}"
+    return f"{value.day} {ENGLISH_MONTHS[value.month - 1]} {value.year}"
+
+
+def display_money(value: str) -> str:
+    """``17200.00`` → ``17,200.00``; text that is not a two-decimal amount is returned unchanged."""
+
+    if not _MONEY_TEXT.fullmatch(value):
+        return value
+    return f"{Decimal(value):,.2f}"
+
+
+def display_cell(ir: DocumentIR, value: str) -> str:
+    """Table cell as shown: amounts get thousands separators in documents with money totals."""
+
+    return display_money(value) if ir.derived_totals else value
+
+
 def _header_lines(ir: DocumentIR) -> tuple[str, str]:
     """Customer and issue-date lines in the document language (Thai for th-* locales)."""
 
-    if ir.locale.lower().startswith("th"):
-        return f"ลูกค้า: {ir.customer_name}", f"วันที่ออกเอกสาร: {ir.issue_date.isoformat()}"
-    return f"Customer: {ir.customer_name}", f"Issue date: {ir.issue_date.isoformat()}"
+    issued = display_date(ir.issue_date, ir.locale)
+    if is_thai_locale(ir.locale):
+        return f"ลูกค้า: {ir.customer_name}", f"วันที่ออกเอกสาร: {issued}"
+    return f"Customer: {ir.customer_name}", f"Issue date: {issued}"
+
+
+def totals_heading(ir: DocumentIR) -> str:
+    return "สรุปยอดเงิน" if is_thai_locale(ir.locale) else "Totals"
+
+
+def totals_lines(ir: DocumentIR) -> list[str]:
+    """Totals block lines as rendered, e.g. ``ยอดรวมทั้งสิ้น: 18,404.00 บาท``, then the amount in words."""
+
+    thai = is_thai_locale(ir.locale)
+    labels = TOTAL_LABELS["th" if thai else "en"]
+    currency = "บาท" if thai and ir.currency == "THB" else ir.currency
+    lines = [f"{labels.get(name, name)}: {display_money(value)} {currency}" for name, value in ir.derived_totals.items()]
+    words = amount_in_words_line(ir)
+    return [*lines, *([words] if words else [])]
+
+
+# A section this short is never split across pages: a heading and a few lines
+# (such as the sender's contact lines) stay together.
+KEEP_TOGETHER_PARAGRAPHS = 8
+KEEP_TOGETHER_TABLE_ROWS = 12
+
+
+def _keep_together(paragraphs: int, table_rows: int, images: int) -> bool:
+    return images == 0 and paragraphs <= KEEP_TOGETHER_PARAGRAPHS and table_rows <= KEEP_TOGETHER_TABLE_ROWS
+
+
+def totals_after_section(ir: DocumentIR) -> int:
+    """Index of the section the Totals block follows: the last one with a table (the priced items).
+
+    Without a table it is the last section; ``-1`` means there are no sections.
+    """
+
+    with_tables = [index for index, section in enumerate(ir.sections) if section.tables]
+    return with_tables[-1] if with_tables else len(ir.sections) - 1
 
 
 def _pdf_column_widths(ir: DocumentIR, columns: int) -> list[float]:
@@ -104,7 +196,7 @@ def _footer_label(ir: DocumentIR) -> str:
 
 
 def amount_in_words_line(ir: DocumentIR) -> str | None:
-    """``grand_total (ตัวอักษร): (…บาทถ้วน)`` for Thai-locale THB documents with totals, else ``None``."""
+    """``จำนวนเงินตัวอักษร: (…บาทถ้วน)`` (the grand total) for Thai-locale THB documents, else ``None``."""
 
     grand_total = ir.derived_totals.get("grand_total")
     if ir.currency != "THB" or not ir.locale.lower().startswith("th") or grand_total is None:
@@ -115,7 +207,7 @@ def amount_in_words_line(ir: DocumentIR) -> str | None:
         return None
     if amount < 0:
         return None
-    return f"grand_total (ตัวอักษร): ({baht_text(amount)})"
+    return f"จำนวนเงินตัวอักษร: ({baht_text(amount)})"
 
 
 def _add_docx_page_footer(document: Any, ir: DocumentIR) -> None:
@@ -160,10 +252,27 @@ def _render_docx(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
         document.add_heading(ir.title, level=0)
         for line in _header_lines(ir):
             document.add_paragraph(line)
-        for item_section in ir.sections:
+        # The Totals block follows the priced table; templates without monetary
+        # totals (e.g. transcript@1) publish an empty derived_totals mapping.
+        totals_at = totals_after_section(ir) if ir.derived_totals else None
+
+        def add_totals() -> None:
+            document.add_heading(totals_heading(ir), level=1)
+            lines = totals_lines(ir)
+            for number, line in enumerate(lines, start=1):
+                added = document.add_paragraph(line)
+                if number < len(lines):
+                    added.paragraph_format.keep_with_next = True
+
+        if totals_at == -1:
+            add_totals()
+        for index, item_section in enumerate(ir.sections):
             document.add_heading(item_section.heading, level=1)
-            for paragraph in item_section.paragraphs:
-                document.add_paragraph(paragraph)
+            keep = not item_section.tables and _keep_together(len(item_section.paragraphs), 0, len(item_section.images))
+            for number, paragraph in enumerate(item_section.paragraphs, start=1):
+                added = document.add_paragraph(paragraph)
+                if keep and number < len(item_section.paragraphs):
+                    added.paragraph_format.keep_with_next = True
             for item_table in item_section.tables:
                 table = document.add_table(rows=1, cols=len(item_table.headers))
                 table.style = "Table Grid"
@@ -172,20 +281,13 @@ def _render_docx(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
                 for row in item_table.rows:
                     cells = table.add_row().cells
                     for cell, value in zip(cells, row.cells):
-                        cell.text = value
+                        cell.text = display_cell(ir, value)
             for image in item_section.images:
                 document.add_picture(_verified_image(image), width=Inches(6.3))
                 if image.caption:
                     document.add_paragraph(image.caption)
-        # The Totals block is invoice-specific; templates without monetary
-        # totals (e.g. transcript@1) publish an empty derived_totals mapping.
-        if ir.derived_totals:
-            document.add_heading("Totals", level=1)
-            for name, value in ir.derived_totals.items():
-                document.add_paragraph(f"{name}: {value} {ir.currency}")
-            words = amount_in_words_line(ir)
-            if words:
-                document.add_paragraph(words)
+            if index == totals_at:
+                add_totals()
         document.save(str(temporary))
         os.replace(temporary, final)
     except Exception as exc:
@@ -286,8 +388,17 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
         story: list[Any] = [text(ir.title, heading), Spacer(1, 4 * mm)]
         for line in _header_lines(ir):
             story.append(text(line, body))
-        for item_section in ir.sections:
+        totals_at = totals_after_section(ir) if ir.derived_totals else None
+
+        def add_totals() -> None:
             story.append(Spacer(1, 4 * mm))
+            story.append(KeepTogether([text(totals_heading(ir), heading), *[text(line, body) for line in totals_lines(ir)]]))
+
+        if totals_at == -1:
+            add_totals()
+        for index, item_section in enumerate(ir.sections):
+            story.append(Spacer(1, 4 * mm))
+            start = len(story)
             story.append(text(item_section.heading, heading))
             for paragraph in item_section.paragraphs:
                 story.append(text(paragraph, body))
@@ -299,7 +410,7 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
                     return text(value, body, width)
 
                 data = [[cell(index, value) for index, value in enumerate(item_table.headers)]]
-                data.extend([[cell(index, value) for index, value in enumerate(row.cells)] for row in item_table.rows])
+                data.extend([[cell(column, display_cell(ir, value)) for column, value in enumerate(row.cells)] for row in item_table.rows])
                 table = Table(data, repeatRows=1, colWidths=widths)
                 table.setStyle(TableStyle([
                     ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
@@ -313,14 +424,11 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
                 story.append(Image(_verified_image(image), width=170 * mm, height=120 * mm, kind="proportional"))
                 if image.caption:
                     story.append(text(image.caption, body))
-        if ir.derived_totals:
-            story.append(Spacer(1, 4 * mm))
-            story.append(text("Totals", heading))
-            for name, value in ir.derived_totals.items():
-                story.append(text(f"{name}: {value} {ir.currency}", body))
-            words = amount_in_words_line(ir)
-            if words:
-                story.append(text(words, body))
+            rows = sum(len(item_table.rows) + 1 for item_table in item_section.tables)
+            if _keep_together(len(item_section.paragraphs), rows, len(item_section.images)):
+                story[start:] = [KeepTogether(story[start:])]
+            if index == totals_at:
+                add_totals()
 
         document = SimpleDocTemplate(str(temporary), pagesize=A4, rightMargin=15 * mm, leftMargin=15 * mm, topMargin=15 * mm, bottomMargin=15 * mm)
         label = _pdf_value(_footer_label(ir), font_name)
