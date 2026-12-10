@@ -18,10 +18,10 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Inches, Mm
+from docx.shared import Inches, Mm, Pt, RGBColor
 from pypdf import PdfReader
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -29,6 +29,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.platypus import (
+    HRFlowable,
     Image,
     KeepTogether,
     Paragraph,
@@ -46,6 +47,14 @@ DOCX_SIDE_MARGIN_INCHES = 1.25
 # Font the DOCX "Normal" style names for Latin and complex (Thai) script; the
 # Word guide tells the person to set the same one. Headings inherit the Thai face.
 DOCX_FONT = "Sarabun"
+# One accent colour (deep blue: calm, trustworthy) marks the title, headings,
+# table header and the amount due; body text stays dark on white. Contrast:
+# white on ACCENT 8.7:1, ACCENT on TINT 7.6:1, MUTED on white 5.4:1 (WCAG AA).
+ACCENT_HEX = "1F4E79"
+TINT_HEX = "EAF1F8"
+RULE_HEX = "C9D3DF"
+MUTED_HEX = "5B6B7F"
+_NUMBER_CELL = re.compile(r"-?[\d,]+(?:\.\d+)?%?")
 
 THAI_MONTHS = (
     "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
@@ -113,13 +122,35 @@ def display_cell(ir: DocumentIR, value: str) -> str:
     return display_money(value) if ir.derived_totals else value
 
 
-def _header_lines(ir: DocumentIR) -> tuple[str, str]:
-    """Customer and issue-date lines in the document language (Thai for th-* locales)."""
+def _header_lines(ir: DocumentIR) -> tuple[str, str, str]:
+    """Customer, document number and issue-date lines in the document language (Thai for th-* locales)."""
 
     issued = display_date(ir.issue_date, ir.locale)
     if is_thai_locale(ir.locale):
-        return f"ลูกค้า: {ir.customer_name}", f"วันที่ออกเอกสาร: {issued}"
-    return f"Customer: {ir.customer_name}", f"Issue date: {issued}"
+        return f"ลูกค้า: {ir.customer_name}", f"เลขที่เอกสาร: {ir.document_id}", f"วันที่ออกเอกสาร: {issued}"
+    return f"Customer: {ir.customer_name}", f"Document no.: {ir.document_id}", f"Issue date: {issued}"
+
+
+def split_label(line: str) -> tuple[str, str]:
+    """``ลูกค้า: บริษัท`` → (``ลูกค้า:``, ``บริษัท``); a line without a label → (``""``, line)."""
+
+    label, separator, value = line.partition(": ")
+    return (f"{label}:", value) if separator else ("", line)
+
+
+def numeric_columns(rows: list[list[str]]) -> set[int]:
+    """Columns whose every body cell is a number (quantity, rate, amount): shown right-aligned."""
+
+    if not rows:
+        return set()
+    width = max(len(row) for row in rows)
+    return {index for index in range(width) if all(index < len(row) and _NUMBER_CELL.fullmatch(row[index].strip()) for row in rows)}
+
+
+def amount_due_index(ir: DocumentIR) -> int:
+    """Index in :func:`totals_lines` of the amount to pay (the last money line), shown bold in the accent colour."""
+
+    return len(ir.derived_totals) - 1
 
 
 def totals_heading(ir: DocumentIR) -> str:
@@ -157,10 +188,41 @@ def totals_after_section(ir: DocumentIR) -> int:
     return with_tables[-1] if with_tables else len(ir.sections) - 1
 
 
-def _pdf_column_widths(ir: DocumentIR, columns: int) -> list[float]:
+def _column_shares(ir: DocumentIR, columns: int) -> list[int]:
+    """Relative column widths: a wide description column, narrow number columns."""
+
     if ir.template_ref == "spec-sheet@1" and columns == 3:
-        return [80 * mm, 70 * mm, 30 * mm]
-    return [65 * mm, 20 * mm, 28 * mm, 20 * mm, 28 * mm]
+        return [80, 70, 30]
+    return [65, 20, 28, 20, 28]
+
+
+def _pdf_column_widths(ir: DocumentIR, columns: int) -> list[float]:
+    """Column widths scaled to the full text width, so tables share the left and right edges of the text."""
+
+    shares = _column_shares(ir, columns)
+    scale = PDF_FRAME_WIDTH / sum(shares)
+    return [share * scale for share in shares]
+
+
+def _set_docx_column_widths(ir: DocumentIR, table: Any, text_width: int) -> None:
+    """Fixed widths across the full text width (Word would otherwise share it out evenly)."""
+
+    columns = len(table.columns)
+    shares = _column_shares(ir, columns)
+    if len(shares) != columns:
+        return
+    table.autofit = False
+    total = 0
+    for index, share in enumerate(shares):
+        width = int(text_width * share / sum(shares))
+        total += width
+        table.columns[index].width = width
+        for cell in table.columns[index].cells:
+            cell.width = width
+    table_width = table._tbl.tblPr.find(qn("w:tblW"))
+    if table_width is not None:
+        table_width.set(qn("w:type"), "dxa")
+        table_width.set(qn("w:w"), str(total // 635))  # EMU → twentieths of a point
 
 
 def _verified_image(image: DocumentImage) -> str:
@@ -236,6 +298,112 @@ def _set_docx_font(document: Any) -> None:
     fonts.set(qn("w:cs"), DOCX_FONT)
 
 
+def _plain_color(element: Any, value: str) -> None:
+    """Set a ``w:color`` or border colour and drop any theme colour that would override it."""
+
+    element.set(qn("w:color"), value)
+    for name in ("w:themeColor", "w:themeShade", "w:themeTint"):
+        if element.get(qn(name)) is not None:
+            del element.attrib[qn(name)]
+
+
+def _set_docx_styles(document: Any) -> None:
+    """Title and Heading 1 in the accent colour; the Title rule too."""
+
+    accent = RGBColor.from_string(ACCENT_HEX)
+    for name, size in (("Title", 24), ("Heading 1", 14)):
+        style = document.styles[name]
+        style.font.color.rgb = accent
+        style.font.size = Pt(size)
+        style.font.bold = True
+        if name == "Heading 1":
+            style.paragraph_format.space_before = Pt(18)
+            style.paragraph_format.space_after = Pt(6)
+        for color in style.element.iter(qn("w:color")):
+            _plain_color(color, ACCENT_HEX)
+        for border in style.element.iter(qn("w:bottom")):
+            _plain_color(border, ACCENT_HEX)
+
+
+# Children of w:pPr / w:tcPr / w:tblPr that must come after the element being
+# inserted (OOXML fixes the order; Word rejects files that break it).
+_AFTER_PBDR = ("w:shd", "w:tabs", "w:suppressAutoHyphens", "w:kinsoku", "w:wordWrap", "w:overflowPunct", "w:topLinePunct",
+               "w:autoSpaceDE", "w:autoSpaceDN", "w:bidi", "w:adjustRightInd", "w:snapToGrid", "w:spacing", "w:ind",
+               "w:contextualSpacing", "w:mirrorIndents", "w:suppressOverlap", "w:jc", "w:textDirection", "w:textAlignment",
+               "w:textboxTightWrap", "w:outlineLvl", "w:divId", "w:cnfStyle", "w:rPr", "w:sectPr", "w:pPrChange")
+_AFTER_TC_SHD = ("w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark", "w:headers",
+                 "w:cellIns", "w:cellDel", "w:cellMerge", "w:tcPrChange")
+_AFTER_TBL_BORDERS = ("w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook", "w:tblCaption", "w:tblDescription", "w:tblPrChange")
+
+
+def _shading(fill: str) -> Any:
+    shading = OxmlElement("w:shd")
+    shading.set(qn("w:val"), "clear")
+    shading.set(qn("w:color"), "auto")
+    shading.set(qn("w:fill"), fill)
+    return shading
+
+
+def _border(edge: str, value: str = "single", size: int = 4, color: str = RULE_HEX, space: int = 0) -> Any:
+    border = OxmlElement(f"w:{edge}")
+    border.set(qn("w:val"), value)
+    if value != "nil":
+        border.set(qn("w:sz"), str(size))
+        border.set(qn("w:space"), str(space))
+        border.set(qn("w:color"), color)
+    return border
+
+
+def _docx_labelled(document: Any, line: str) -> Any:
+    """Header line: the label in the muted colour, the value bold (QA reads them back as one line)."""
+
+    label, value = split_label(line)
+    paragraph = document.add_paragraph()
+    if label:
+        paragraph.add_run(f"{label} ").font.color.rgb = RGBColor.from_string(MUTED_HEX)
+    paragraph.add_run(value).bold = True
+    return paragraph
+
+
+def _style_docx_table(table: Any, rows: list[list[str]]) -> None:
+    """Accent header row (white bold text, repeated on each page), light horizontal rules, numbers right-aligned."""
+
+    properties = table._tbl.tblPr
+    borders = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        borders.append(_border(edge, "nil" if edge in ("left", "right", "insideV") else "single"))
+    existing = properties.find(qn("w:tblBorders"))
+    if existing is not None:
+        properties.remove(existing)
+    properties.insert_element_before(borders, *_AFTER_TBL_BORDERS)
+    table.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+    right = numeric_columns(rows)
+    for row_index, row in enumerate(table.rows):
+        for column, cell in enumerate(row.cells):
+            paragraph = cell.paragraphs[0]
+            if column in right:
+                paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            if row_index == 0:
+                cell._tc.get_or_add_tcPr().insert_element_before(_shading(ACCENT_HEX), *_AFTER_TC_SHD)
+                for run in paragraph.runs:
+                    run.bold = True
+                    run.font.color.rgb = RGBColor.from_string("FFFFFF")
+
+
+def _docx_amount_due(paragraph: Any) -> None:
+    """The amount to pay: bold accent text on the tint, with an accent rule above."""
+
+    for run in paragraph.runs:
+        run.bold = True
+        run.font.size = Pt(13)
+        run.font.color.rgb = RGBColor.from_string(ACCENT_HEX)
+    properties = paragraph._p.get_or_add_pPr()
+    borders = OxmlElement("w:pBdr")
+    borders.append(_border("top", size=8, color=ACCENT_HEX, space=4))
+    properties.insert_element_before(borders, *_AFTER_PBDR)
+    properties.insert_element_before(_shading(TINT_HEX), *_AFTER_PBDR[1:])
+
+
 def _render_docx(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
     temporary, final = _atomic_path(output_dir, "document.docx")
     try:
@@ -248,10 +416,11 @@ def _render_docx(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
         section.bottom_margin = Inches(0.7)
         section.left_margin = section.right_margin = Inches(DOCX_SIDE_MARGIN_INCHES)
         _set_docx_font(document)
+        _set_docx_styles(document)
         _add_docx_page_footer(document, ir)
         document.add_heading(ir.title, level=0)
         for line in _header_lines(ir):
-            document.add_paragraph(line)
+            _docx_labelled(document, line)
         # The Totals block follows the priced table; templates without monetary
         # totals (e.g. transcript@1) publish an empty derived_totals mapping.
         totals_at = totals_after_section(ir) if ir.derived_totals else None
@@ -259,8 +428,17 @@ def _render_docx(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
         def add_totals() -> None:
             document.add_heading(totals_heading(ir), level=1)
             lines = totals_lines(ir)
+            due = amount_due_index(ir)
             for number, line in enumerate(lines, start=1):
                 added = document.add_paragraph(line)
+                # Right-aligned so every amount ends on the table's right edge.
+                added.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+                if number - 1 == due:
+                    _docx_amount_due(added)
+                elif number - 1 > due:
+                    for run in added.runs:
+                        run.font.size = Pt(9)
+                        run.font.color.rgb = RGBColor.from_string(MUTED_HEX)
                 if number < len(lines):
                     added.paragraph_format.keep_with_next = True
 
@@ -278,10 +456,13 @@ def _render_docx(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
                 table.style = "Table Grid"
                 for cell, value in zip(table.rows[0].cells, item_table.headers):
                     cell.text = value
-                for row in item_table.rows:
+                shown = [[display_cell(ir, value) for value in row.cells] for row in item_table.rows]
+                for row in shown:
                     cells = table.add_row().cells
-                    for cell, value in zip(cells, row.cells):
-                        cell.text = display_cell(ir, value)
+                    for cell, value in zip(cells, row):
+                        cell.text = value
+                _style_docx_table(table, shown)
+                _set_docx_column_widths(ir, table, section.page_width - section.left_margin - section.right_margin)
             for image in item_section.images:
                 document.add_picture(_verified_image(image), width=Inches(6.3))
                 if image.caption:
@@ -325,6 +506,40 @@ def _load_font(path: str) -> TTFont:
     return font
 
 
+def _bold_path(path: str) -> Path | None:
+    """``Garuda.ttf`` → ``Garuda-Bold.ttf``, ``Sarabun-Regular.ttf`` → ``Sarabun-Bold.ttf``, if the file exists."""
+
+    source = Path(path)
+    stem = source.stem.removesuffix("-Regular")
+    candidate = source.with_name(f"{stem}-Bold{source.suffix}")
+    return candidate if candidate.exists() else None
+
+
+def _bold_font_name(font_name: str) -> str:
+    """Bold face of the registered PDF font; the regular face when no bold file sits next to it."""
+
+    if font_name == "Helvetica":
+        return "Helvetica-Bold"
+    if PDF_BOLD_FONT_NAME in pdfmetrics.getRegisteredFontNames():
+        return PDF_BOLD_FONT_NAME
+    bold = _bold_path(_registered_font_path.get("path", ""))
+    if bold is None:
+        return font_name
+    try:
+        font = TTFont(PDF_BOLD_FONT_NAME, str(bold))
+    except (TTFError, OSError):
+        return font_name
+    if _missing_codepoints(font.face.charToGlyph):
+        return font_name
+    pdfmetrics.registerFont(font)
+    return PDF_BOLD_FONT_NAME
+
+
+# Path of the font registered as PDF_FONT_NAME, so its bold sibling can be found.
+_registered_font_path: dict[str, str] = {}
+PDF_BOLD_FONT_NAME = "DocumentProductionUnicodeBold"
+
+
 def _font_name() -> str:
     if PDF_FONT_NAME in pdfmetrics.getRegisteredFontNames():
         return PDF_FONT_NAME
@@ -335,6 +550,7 @@ def _font_name() -> str:
         if not Path(configured).exists():
             raise RenderError(f"DOCUMENT_PRODUCTION_FONT {configured} does not exist")
         pdfmetrics.registerFont(_load_font(configured))
+        _registered_font_path["path"] = configured
         return PDF_FONT_NAME
     for candidate in PDF_FONT_CANDIDATES:
         if not Path(candidate).exists():
@@ -344,6 +560,7 @@ def _font_name() -> str:
         except (RenderError, TTFError, OSError):
             continue  # unreadable or incomplete; try the next built-in font
         pdfmetrics.registerFont(font)
+        _registered_font_path["path"] = candidate
         return PDF_FONT_NAME
     return "Helvetica"
 
@@ -377,22 +594,73 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
     temporary, final = _atomic_path(output_dir, "document.pdf")
     try:
         font_name = _font_name()
+        bold_name = _bold_font_name(font_name)
+        accent = colors.HexColor(f"#{ACCENT_HEX}")
+        muted = colors.HexColor(f"#{MUTED_HEX}")
+        rule = colors.HexColor(f"#{RULE_HEX}")
         styles = getSampleStyleSheet()
         body = ParagraphStyle("DocumentBody", parent=styles["BodyText"], fontName=font_name, fontSize=10, leading=14, alignment=TA_LEFT)
-        heading = ParagraphStyle("DocumentHeading", parent=styles["Heading1"], fontName=font_name, fontSize=14, leading=18)
+        body_right = ParagraphStyle("DocumentBodyRight", parent=body, alignment=TA_RIGHT)
+        strong = ParagraphStyle("DocumentStrong", parent=body, fontName=bold_name)
+        strong_right = ParagraphStyle("DocumentStrongRight", parent=strong, alignment=TA_RIGHT)
+        title_style = ParagraphStyle("DocumentTitle", parent=styles["Title"], fontName=bold_name, fontSize=20, leading=28, textColor=accent, alignment=TA_LEFT, spaceAfter=0)
+        heading = ParagraphStyle("DocumentHeading", parent=styles["Heading1"], fontName=bold_name, fontSize=13, leading=19, textColor=accent, spaceBefore=0, spaceAfter=3)
+        head_cell = ParagraphStyle("DocumentHeadCell", parent=strong, textColor=colors.white)
+        head_cell_right = ParagraphStyle("DocumentHeadCellRight", parent=head_cell, alignment=TA_RIGHT)
+        amount_due = ParagraphStyle("DocumentAmountDue", parent=strong_right, fontSize=13, leading=19, textColor=accent)
+        small_right = ParagraphStyle("DocumentSmallRight", parent=body_right, fontSize=9, leading=13, textColor=muted)
         frame = PDF_FRAME_WIDTH
 
         def text(value: str, style: ParagraphStyle, width: float | None = frame) -> Paragraph:
-            return Paragraph(_pdf_text(value, font_name, style.fontSize, width), style)
+            return Paragraph(_pdf_text(value, style.fontName, style.fontSize, width), style)
 
-        story: list[Any] = [text(ir.title, heading), Spacer(1, 4 * mm)]
-        for line in _header_lines(ir):
-            story.append(text(line, body))
+        def labelled(line: str, style: ParagraphStyle, width: float) -> Paragraph:
+            """``label: value`` with the label in the muted colour; wrapping as for any other text."""
+
+            label, _ = split_label(line)
+            markup = _pdf_text(line, style.fontName, style.fontSize, width)
+            prefix = escape(label)
+            if label and markup.startswith(prefix):
+                markup = f'<font color="#{MUTED_HEX}" name="{font_name}">{prefix}</font>{markup[len(prefix):]}'
+            return Paragraph(markup, style)
+
+        # Header: title over an accent rule; customer on the left, number and date on the right.
+        half = frame / 2
+        customer, *details = _header_lines(ir)
+        meta = Table(
+            [[[labelled(customer, strong, half - PDF_CELL_PADDING)], [labelled(line, strong_right, half - PDF_CELL_PADDING) for line in details]]],
+            colWidths=[half, half],
+        )
+        meta.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (0, 0), 0), ("RIGHTPADDING", (-1, 0), (-1, 0), 0)]))
+        story: list[Any] = [
+            text(ir.title, title_style),
+            HRFlowable(width="100%", thickness=1.5, color=accent, spaceBefore=1 * mm, spaceAfter=3 * mm),
+            meta,
+        ]
         totals_at = totals_after_section(ir) if ir.derived_totals else None
 
         def add_totals() -> None:
-            story.append(Spacer(1, 4 * mm))
-            story.append(KeepTogether([text(totals_heading(ir), heading), *[text(line, body) for line in totals_lines(ir)]]))
+            # Right-aligned lines so every amount ends on the table's right edge;
+            # the amount to pay is bold accent on the tint with an accent rule above.
+            lines = totals_lines(ir)
+            due = amount_due_index(ir)
+            width = 110 * mm
+            rows = []
+            for number, line in enumerate(lines):
+                style = amount_due if number == due else small_right if number > due else body_right
+                rows.append([text(line, style, width - PDF_CELL_PADDING)])
+            box = Table(rows, colWidths=[width], hAlign="RIGHT")
+            box.setStyle(TableStyle([
+                ("LINEABOVE", (0, due), (0, due), 1.2, accent),
+                ("BACKGROUND", (0, due), (0, due), colors.HexColor(f"#{TINT_HEX}")),
+                ("TOPPADDING", (0, 0), (-1, -1), 1),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+                ("TOPPADDING", (0, due), (0, due), 4),
+                ("BOTTOMPADDING", (0, due), (0, due), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ]))
+            story.append(Spacer(1, 5 * mm))
+            story.append(KeepTogether([text(totals_heading(ir), heading), box]))
 
         if totals_at == -1:
             add_totals()
@@ -404,18 +672,24 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
                 story.append(text(paragraph, body))
             for item_table in item_section.tables:
                 widths = _pdf_column_widths(ir, len(item_table.headers))
+                shown = [[display_cell(ir, value) for value in row.cells] for row in item_table.rows]
+                right = numeric_columns(shown)
 
-                def cell(index: int, value: str, widths: list[float] = widths) -> Paragraph:
+                def cell(index: int, value: str, header: bool = False, widths: list[float] = widths, right: set[int] = right) -> Paragraph:
                     width = widths[index] - PDF_CELL_PADDING if index < len(widths) else None
-                    return text(value, body, width)
+                    if header:
+                        return text(value, head_cell_right if index in right else head_cell, width)
+                    return text(value, body_right if index in right else body, width)
 
-                data = [[cell(index, value) for index, value in enumerate(item_table.headers)]]
-                data.extend([[cell(column, display_cell(ir, value)) for column, value in enumerate(row.cells)] for row in item_table.rows])
-                table = Table(data, repeatRows=1, colWidths=widths)
+                data = [[cell(index, value, header=True) for index, value in enumerate(item_table.headers)]]
+                data.extend([[cell(column, value) for column, value in enumerate(row)] for row in shown])
+                table = Table(data, repeatRows=1, colWidths=widths, hAlign="LEFT")
                 table.setStyle(TableStyle([
-                    ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+                    ("BACKGROUND", (0, 0), (-1, 0), accent),
+                    ("LINEBELOW", (0, 1), (-1, -1), 0.5, rule),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
                 ]))
                 story.append(Spacer(1, 2 * mm))
                 story.append(table)
@@ -436,6 +710,7 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
         def footer(canvas: Any, template: Any) -> None:
             canvas.saveState()
             canvas.setFont(font_name, 8)
+            canvas.setFillColor(muted)
             canvas.drawRightString(A4[0] - 15 * mm, 8 * mm, f"{label}{template.page}")
             canvas.restoreState()
 
