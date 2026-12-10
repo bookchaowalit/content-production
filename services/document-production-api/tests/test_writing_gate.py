@@ -169,3 +169,17 @@ def test_api_reports_blocked_text_as_a_client_error(tmp_path: Path, monkeypatch:
     assert detail["code"] == "writing_check_failed"
     assert detail["qa"]["issues"][0]["code"] == "writing_placeholder"
     assert CANARY not in response.text
+
+
+def test_thai_closing_line_blocks_a_proposal(tmp_path: Path) -> None:
+    request = {**PROPOSAL, "terms": ["ชำระ 50% ก่อนเริ่มงาน", "หวังว่าข้อเสนอนี้จะเป็นประโยชน์"]}
+    result = run_proposal_job(request, tmp_path, "closing")
+    assert result.error_code == "writing_check_failed"
+    assert [issue["code"] for issue in result.qa["issues"]] == ["writing_residue"]
+    assert result.qa["issues"][0]["message"].startswith("sections[3].paragraphs[1]: ")
+
+
+def test_ordinary_hope_in_a_proposal_passes(tmp_path: Path) -> None:
+    request = {**PROPOSAL, "terms": ["ชำระ 50% ก่อนเริ่มงาน", "หวังว่าข้อเสนอนี้จะได้รับการพิจารณาภายในเดือนนี้"]}
+    result = run_proposal_job(request, tmp_path, "ordinary")
+    assert result.status == "accepted", result.qa

@@ -76,8 +76,16 @@ class Line:
 # (pattern, severity, message, fix). English patterns are case-insensitive
 # regexes; Thai patterns are regexes over the raw text.
 
+# Closing lines a chatbot adds after the content. First person only: "We hope"
+# and "hope to" are ordinary business English.
+HOPE_EN = (
+    r"\b(?:I )?hope (?:this|that|it) helps\b"
+    r"|\bI hope (?:this|that|the above|the information(?: above)?"
+    r"|this (?:proposal|document|report|summary|information|draft|guide|overview))"
+    r" (?:is|was|will be|proves|has been) (?:helpful|useful)\b"
+)
 RESIDUE_EN = [
-    (r"\bI hope (this|that) helps\b", "ประโยคปิดแบบแชตบอต", "ลบทิ้ง"),
+    (HOPE_EN, "ประโยคปิดแบบแชตบอต", "ลบทิ้ง"),
     (
         r"\b(let me know|feel free to (reach out|ask|contact))\b",
         "ประโยคเสนอช่วยแบบแชตบอต",
@@ -100,8 +108,20 @@ RESIDUE_EN = [
         "เริ่มที่เนื้อหาเลย",
     ),
 ]
+# "หวังว่า<what was just written>จะเป็นประโยชน์/ช่วย" closes a chatbot reply. Without a
+# noun only "จะเป็นประโยชน์" counts: "ทีมหวังว่าจะช่วยลูกค้า..." is an ordinary sentence.
+WRITTEN_TH = (
+    r"(?:ข้อมูล|คำตอบ|บทความ|ข้อเสนอ|เอกสาร|รายงาน|ใบเสนอราคา|บทสรุป|สรุป|เนื้อหา"
+    r"|คำแนะนำ|แนวทาง|ตัวอย่าง|ร่าง|ข้อความ|คำอธิบาย)"
+    r"(?:\s*(?:ทั้งหมด|ข้างต้น|ฉบับนี้|นี้|ดังกล่าว|เหล่านี้|ที่ให้ไป|ที่ส่งมา))*"
+)
+USEFUL_TH = r"(?:เป็นประโยชน์|มีประโยชน์)"
+HOPE_TH = (
+    rf"หวัง(?:เป็นอย่างยิ่ง)?ว่า\s*(?:{WRITTEN_TH}\s*จะ\s*(?:{USEFUL_TH}|ช่วย)|จะ\s*{USEFUL_TH})"
+    rf"|ขอให้\s*{WRITTEN_TH}\s*{USEFUL_TH}"
+)
 RESIDUE_TH = [
-    (r"หวังว่า(ข้อมูล|คำตอบ|บทความ)?(นี้)?จะ(เป็นประโยชน์|ช่วย)", "ประโยคปิดแบบแชตบอต", "ลบทิ้ง"),
+    (HOPE_TH, "ประโยคปิดแบบแชตบอต", "ลบทิ้ง"),
     (
         r"หากมี(คำถาม|ข้อสงสัย)(เพิ่มเติม)?",
         "ประโยคเสนอช่วยแบบแชตบอต",
