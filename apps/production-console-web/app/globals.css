@@ -5,7 +5,7 @@
 }
 * { box-sizing: border-box; }
 html { color-scheme: light; background: var(--paper); }
-body { margin: 0; color: var(--ink); font-family: 'Noto Sans Thai', Tahoma, sans-serif; font-size: 15px; line-height: 1.6; }
+body { margin: 0; color: var(--ink); font-family: var(--font-thai), 'Noto Sans Thai', Tahoma, sans-serif; font-size: 15px; line-height: 1.6; }
 button, input, select, textarea { font: inherit; }
 button { min-height: 38px; padding: 6px 14px; border: 1px solid var(--ink); background: var(--ink); color: #fff; border-radius: 4px; cursor: pointer; }
 button:hover { background: var(--accent); border-color: var(--accent); }
@@ -63,3 +63,8 @@ code { font-size: 12px; overflow-wrap: anywhere; }
   .layout { grid-template-columns: 1fr; }
   .filters { grid-template-columns: 1fr; }
 }
+
+.skip-link { background: #ffffff; border-radius: 8px; color: #1d4ed8; left: 16px; padding: 10px 14px; position: absolute; top: -60px; z-index: 10; }
+.skip-link:focus { top: 8px; }
+
+.back-link { align-items: center; display: inline-flex; min-height: 44px; }

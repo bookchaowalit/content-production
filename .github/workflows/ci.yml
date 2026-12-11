@@ -228,3 +228,16 @@ jobs:
 
   security:
     uses: bookchaowalit/platform-ci-workflows/.github/workflows/security.yml@493a7f5c322219e61245cf17f1fa34de2c35a22b # v1.6.6
+
+  # ADR-0007 design floor (12 rules, 5 widths) on each public-facing web app's production build.
+  design-floor-production-console:
+    uses: bookchaowalit/platform-ci-workflows/.github/workflows/design-floor.yml@3c5e72882cb0f65269df2903d38c891004f2cdd9 # v1.6.11
+    with:
+      working-directory: apps/production-console-web
+      build-command: npm run build
+
+  design-floor-video-postproduction-web:
+    uses: bookchaowalit/platform-ci-workflows/.github/workflows/design-floor.yml@3c5e72882cb0f65269df2903d38c891004f2cdd9 # v1.6.11
+    with:
+      working-directory: apps/video-postproduction-web
+      build-command: npm run build

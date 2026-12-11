@@ -403,7 +403,7 @@ export default function ConsoleClient() {
   }, []);
 
   return (
-    <main className="shell">
+    <main id="main" className="shell">
       <header className="masthead">
         <div>
           <h1>Production Console</h1>
