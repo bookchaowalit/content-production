@@ -83,6 +83,24 @@ class NumberingInput(ContractModel):
     reset: Literal["yearly", "never"] = "yearly"
 
 
+class CreditNoteInput(ContractModel):
+    """The tax invoice a credit note (ใบลดหนี้, Revenue Code §86/10) reduces, and why.
+
+    The line items of a credit-note request are what is credited (the difference).
+    """
+
+    original_document_id: str = Field(min_length=1, max_length=40)
+    original_issue_date: date
+    # Value of the goods or services before VAT on the original tax invoice.
+    original_amount: DecimalInput
+    reason: str = Field(min_length=1, max_length=300)
+
+    @field_validator("original_amount", mode="before")
+    @classmethod
+    def parse_amount(cls, value: Any) -> Decimal:
+        return Decimal(str(value))
+
+
 # draft: no number is taken and every page is marked as a draft; issued: the
 # normal document; void: a cancelled copy of an issued document.
 DocumentStatus = Literal["draft", "issued", "void"]
@@ -113,6 +131,8 @@ class DocumentRequest(ContractModel):
     customer_address: list[IssuerText] = Field(default_factory=list, max_length=4)
     customer_tax_id: str | None = Field(default=None, min_length=1, max_length=40)
     customer_branch: str | None = Field(default=None, min_length=1, max_length=100)
+    # Required for credit-note@1 only.
+    credit_note: CreditNoteInput | None = None
 
     @field_validator("withholding_tax_rate", mode="before")
     @classmethod
@@ -124,7 +144,7 @@ class DocumentRequest(ContractModel):
         # Fields added after v1 shipped are left out when unset, so a request
         # dumps (and hashes for idempotency) exactly as it did before them.
         data: dict[str, Any] = handler(self)
-        for key in ("document_id", "numbering", "void_reason", "withholding_tax_rate", "issuer", "customer_tax_id", "customer_branch"):
+        for key in ("document_id", "numbering", "void_reason", "withholding_tax_rate", "issuer", "customer_tax_id", "customer_branch", "credit_note"):
             if key in data and data[key] is None:
                 del data[key]
         if data.get("customer_address") == []:
@@ -167,6 +187,14 @@ class DocumentIssuer(ContractModel):
     logo: DocumentImage | None = None
 
 
+class DocumentCreditNote(ContractModel):
+    """The original tax invoice a credit note refers to, and the reason, as printed."""
+
+    original_document_id: str
+    original_issue_date: date
+    reason: str
+
+
 class DocumentIR(ContractModel):
     schema_version: str = "document-ir.v1"
     document_id: str
@@ -185,12 +213,13 @@ class DocumentIR(ContractModel):
     customer_lines: list[str] = Field(default_factory=list)
     status: DocumentStatus = "issued"
     void_reason: str | None = None
+    credit_note: DocumentCreditNote | None = None
 
     @model_serializer(mode="wrap")
     def _omit_unset_parties(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         # Issued documents without an issuer or buyer details dump exactly as they did before those fields existed.
         data: dict[str, Any] = handler(self)
-        for key in ("issuer", "void_reason"):
+        for key in ("issuer", "void_reason", "credit_note"):
             if key in data and data[key] is None:
                 del data[key]
         if data.get("customer_lines") == []:

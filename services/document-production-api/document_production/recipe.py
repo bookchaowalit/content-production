@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from document_ir import (
+    DocumentCreditNote,
     DocumentIR,
     DocumentIssuer,
     DocumentRequest,
@@ -21,13 +22,17 @@ from document_ir import (
 MONEY = Decimal("0.01")
 RECIPE_ID = "invoice-v1"
 QUOTATION_RECIPE_ID = "quotation-v1"
-RECIPE_IDS = {"invoice": RECIPE_ID, "quotation": QUOTATION_RECIPE_ID}
+CREDIT_NOTE_RECIPE_ID = "credit-note-v1"
+RECIPE_IDS = {"invoice": RECIPE_ID, "quotation": QUOTATION_RECIPE_ID, "credit-note": CREDIT_NOTE_RECIPE_ID}
 _THAI_COLUMNS = ["รายการ", "จำนวน", "ราคาต่อหน่วย", "ภาษี %", "จำนวนเงิน"]
 _ITEM_LABELS = {
     "default": ("Items", ["Description", "Qty", "Unit price", "Tax %", "Line total"]),
     "invoice-th": ("รายการที่เรียกเก็บ", _THAI_COLUMNS),
     "quotation-th": ("รายการเสนอราคา", _THAI_COLUMNS),
+    "credit-note-th": ("รายการที่ลดหนี้", _THAI_COLUMNS),
+    "credit-note-default": ("Credited items", ["Description", "Qty", "Unit price", "Tax %", "Line total"]),
 }
+_CREDIT_REASON_HEADINGS = {"default": "Reason for this credit note", "th": "เหตุผลที่ลดหนี้"}
 _NOTES_HEADINGS = {"default": "Notes", "th": "หมายเหตุ"}
 # Shown in place of the number on a draft that has none yet.
 _DRAFT_NUMBER = {"default": "DRAFT", "th": "ร่าง"}
@@ -83,6 +88,12 @@ def _issuer(parsed: DocumentRequest, thai: bool, image_root: str | Path | None, 
     return DocumentIssuer(name=issuer.name, lines=lines, logo=logo)
 
 
+def credited_amount(request: DocumentRequest) -> Decimal:
+    """What a credit note takes off: its line items before VAT, rounded line by line as on the document."""
+
+    return _money(sum((_money(item.quantity * item.unit_price) for item in request.line_items), Decimal(0)))
+
+
 def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_root: str | Path | None = None) -> DocumentIR:
     """Normalize and calculate a request without model calls or side effects.
 
@@ -96,7 +107,7 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         issues.append(ValidationIssue(code="document_number_not_assigned", path="numbering",
                                       message="numbering is assigned by the job runner (render); build_document_ir needs document_id"))
     if parsed.template_id not in RECIPE_IDS or parsed.template_version != "1":
-        issues.append(ValidationIssue(code="unsupported_template", path="template_id", message="only invoice@1 and quotation@1 are supported"))
+        issues.append(ValidationIssue(code="unsupported_template", path="template_id", message="only invoice@1, quotation@1 and credit-note@1 are supported"))
     if issues:
         raise RequestValidationError(issues)
 
@@ -121,7 +132,7 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
     grand_total = _money(subtotal + tax_total)
     # th-* locales get Thai section and column labels; other locales keep English.
     thai = parsed.locale.lower().startswith("th")
-    heading, headers = _ITEM_LABELS[f"{parsed.template_id}-th" if thai else "default"]
+    heading, headers = _ITEM_LABELS.get(f"{parsed.template_id}-{'th' if thai else 'default'}", _ITEM_LABELS["default"])
     sections = [DocumentSection(heading=heading, tables=[DocumentTable(headers=list(headers), rows=rows)])]
     # Notes get their own section after the items, so the renderers place them
     # below the totals block (which follows the last section with a table).
@@ -143,6 +154,23 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         derived_totals["withholding_tax"] = _money_text(withholding)
         derived_totals["net_payable"] = _money_text(grand_total - withholding)
         assumptions["withholding_tax_rate"] = f"{parsed.withholding_tax_rate:g}"
+    credit_note = None
+    if parsed.credit_note is not None:
+        credit = parsed.credit_note
+        original = _money(credit.original_amount)
+        if subtotal > original:
+            raise RequestValidationError([ValidationIssue(
+                code="credit_exceeds_original", path="line_items",
+                message="the credited items add up to more than the original invoice's value before VAT")])
+        # §86/10 order: original value, correct value, difference, VAT on the difference, total credited.
+        derived_totals = {
+            "original_amount": _money_text(original),
+            "corrected_amount": _money_text(original - subtotal),
+            **derived_totals,
+        }
+        sections.insert(0, DocumentSection(heading=_CREDIT_REASON_HEADINGS["th" if thai else "default"], paragraphs=[credit.reason]))
+        credit_note = DocumentCreditNote(original_document_id=credit.original_document_id,
+                                         original_issue_date=credit.original_issue_date, reason=credit.reason)
     issuer = _issuer(parsed, thai, image_root, assumptions)
     document_id = parsed.document_id or _DRAFT_NUMBER["th" if thai else "default"]
     return DocumentIR(
@@ -161,4 +189,5 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         customer_lines=[*parsed.customer_address, *_tax_line(parsed.customer_tax_id, parsed.customer_branch, thai)],
         status=parsed.status,
         void_reason=parsed.void_reason,
+        credit_note=credit_note,
     )

@@ -13,6 +13,23 @@
     "numbering": {"description": "Ask for the next running number instead of document_id (exactly one of the two). yearly: SERIES-YEAR-0001 by issue date, Buddhist year for th-* locales; never: SERIES-0001.", "anyOf": [{"type": "object", "additionalProperties": false, "required": ["series"], "properties": {"series": {"type": "string", "minLength": 1, "maxLength": 16, "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*$"}, "reset": {"type": "string", "enum": ["yearly", "never"]}}}, {"type": "null"}]},
     "status": {"type": "string", "enum": ["draft", "issued", "void"], "description": "draft: no number is taken (numbering is ignored) and every page is marked as a draft; issued (default); void: a cancelled copy of a document issued in the same output root, with void_reason."},
     "void_reason": {"type": ["string", "null"], "minLength": 1, "maxLength": 300, "description": "Why the document is cancelled; required with status void, not allowed otherwise."},
+    "credit_note": {
+      "description": "Required for template credit-note (ใบลดหนี้, §86/10), not allowed otherwise. The line items are what is credited.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["original_document_id", "original_issue_date", "original_amount", "reason"],
+          "properties": {
+            "original_document_id": {"type": "string", "minLength": 1, "maxLength": 40, "description": "Number of the original tax invoice."},
+            "original_issue_date": {"type": "string", "format": "date"},
+            "original_amount": {"description": "Value before VAT on the original tax invoice.", "anyOf": [{"type": "number"}, {"type": "string", "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"}]},
+            "reason": {"type": "string", "minLength": 1, "maxLength": 300, "description": "Why the credit note is issued, e.g. goods returned."}
+          }
+        },
+        {"type": "null"}
+      ]
+    },
     "locale": {"type": "string", "minLength": 2},
     "currency": {"type": "string", "enum": ["THB", "USD", "EUR"]},
     "title": {"type": "string", "minLength": 1},

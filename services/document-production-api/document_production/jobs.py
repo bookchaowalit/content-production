@@ -23,7 +23,13 @@ from .manual import build_word_guide
 from .numbering import format_document_number, numbering_period
 from .proposal import PROPOSAL_RECIPE_ID, ProposalRequest, build_proposal_ir
 from .qa import qa_document
-from .recipe import RECIPE_ID, RECIPE_IDS, RequestValidationError, build_document_ir
+from .recipe import (
+    RECIPE_ID,
+    RECIPE_IDS,
+    RequestValidationError,
+    build_document_ir,
+    credited_amount,
+)
 from .renderers import render_document
 from .report import REPORT_RECIPE_ID, ReportDocumentRequest, build_report_ir
 from .routing import route_brief
@@ -215,8 +221,10 @@ def run_document_job(
     job_id = claim.job_id
     job_dir = root / "jobs" / job_id
     numbering = getattr(parsed, "numbering", None)
-    # Only requests that carry a status (invoice@1, quotation@1) are tracked.
+    # Only requests that carry a status (invoice@1, quotation@1, credit-note@1) are tracked.
     doc_status = getattr(parsed, "status", None)
+    # An issued credit note is checked against, and added to, the credits on its original invoice.
+    credit = getattr(parsed, "credit_note", None) if doc_status == "issued" else None
     assigned: dict[str, Any] | None = None
 
     def fail_job() -> None:
@@ -260,6 +268,11 @@ def run_document_job(
             problem = store.status_problem(document_id=str(parsed.document_id), status=doc_status, key_hash=key_hash)
             if problem is not None:
                 raise RequestValidationError([ValidationIssue(code=problem, path="document_id", message=_STATUS_PROBLEMS[problem])])
+        if credit is not None:
+            problem = store.credit_problem(original_document_id=credit.original_document_id, original_amount=credit.original_amount,
+                                           amount=credited_amount(parsed), key_hash=key_hash)
+            if problem is not None:
+                raise RequestValidationError([ValidationIssue(code=problem, path="credit_note", message=_CREDIT_PROBLEMS[problem])])
         with trace.step("recipe", "build_ir", recipe=recipe_version):
             ir = ir_builder(parsed)
         trace.ir_document(ir.model_dump(mode="json"), schema=ir.schema_version, path=job_dir / "ir.json")
@@ -330,6 +343,9 @@ def run_document_job(
         trace.finish(status=status, job_dir=job_dir, output_root=root, guide=build_word_guide(ir), qa=qa_payload)
         if doc_status in ("issued", "void"):
             store.record_status(document_id=str(parsed.document_id), status=doc_status, key_hash=key_hash, void_reason=parsed.void_reason)
+        if credit is not None:
+            store.record_credit(document_id=str(parsed.document_id), original_document_id=credit.original_document_id,
+                                amount=credited_amount(parsed), key_hash=key_hash)
         store.finish(job_id, state="accepted", manifest_path=str(manifest_path.relative_to(root)))
         return _from_manifest(manifest, manifest_path)
     except RequestValidationError as exc:
@@ -361,6 +377,10 @@ def run_document_job(
         return JobResult(job_id, "failed", model_calls, [], {"status": "failed", "issues": [{"code": type(exc).__name__, "message": "job failed before acceptance"}], "page_count": None}, event.to_dict(), None, type(exc).__name__)
 
 
+_CREDIT_PROBLEMS = {
+    "original_voided": "the original tax invoice was voided here; it takes no credit note",
+    "credit_exceeds_original": "with the credit notes already issued against it, this goes over the original invoice's value before VAT",
+}
 _STATUS_PROBLEMS = {
     "document_voided": "this document number was voided; issue a new number instead",
     "document_not_issued": "only a document issued in this output root can be voided",
@@ -592,7 +612,7 @@ def run_invoice_job(
     image_root: str | Path | None = None,
     writing_gate: WritingGate = "enforce",
 ) -> JobResult:
-    """Run invoice@1 or quotation@1; ``image_root`` embeds the issuer's verified logo."""
+    """Run invoice@1, quotation@1 or credit-note@1; ``image_root`` embeds the issuer's verified logo."""
 
     template_id = request.template_id if isinstance(request, DocumentRequest) else request.get("template_id")
     recipe_version = RECIPE_IDS.get(str(template_id), RECIPE_ID)

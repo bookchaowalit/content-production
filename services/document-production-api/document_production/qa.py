@@ -47,7 +47,8 @@ def _critical_texts(ir: DocumentIR) -> list[str]:
     """Text both files must contain exactly as rendered: letterhead, title, header lines, totals and amount in words."""
 
     issuer = [ir.issuer.name, *ir.issuer.lines] if ir.issuer else []
-    return [*issuer, ir.title, ir.customer_name, *_header_lines(ir), *ir.customer_lines, *totals_lines(ir)]
+    reason = [ir.credit_note.reason] if ir.credit_note else []
+    return [*issuer, ir.title, ir.customer_name, *_header_lines(ir), *ir.customer_lines, *reason, *totals_lines(ir)]
 
 
 def _docx_text(path: Path) -> str:
@@ -113,6 +114,11 @@ def qa_document(ir: DocumentIR, artifacts: list[ArtifactRef], output_dir: str | 
                 grand_total = Decimal(ir.derived_totals["grand_total"])
                 if grand_total != subtotal + Decimal(ir.derived_totals["tax_total"]):
                     issues.append(_issue("grand_total_mismatch", "derived_totals.grand_total"))
+                if "original_amount" in ir.derived_totals or "corrected_amount" in ir.derived_totals:
+                    if not {"original_amount", "corrected_amount"}.issubset(ir.derived_totals):
+                        issues.append(_issue("totals_missing", "derived_totals.corrected_amount"))
+                    elif Decimal(ir.derived_totals["corrected_amount"]) != Decimal(ir.derived_totals["original_amount"]) - subtotal:
+                        issues.append(_issue("corrected_amount_mismatch", "derived_totals.corrected_amount"))
                 if "net_payable" in ir.derived_totals or "withholding_tax" in ir.derived_totals:
                     if not {"net_payable", "withholding_tax"}.issubset(ir.derived_totals):
                         issues.append(_issue("totals_missing", "derived_totals.net_payable"))

@@ -7,6 +7,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
@@ -83,6 +84,15 @@ class JobStore:
                     key_hash TEXT NOT NULL,
                     void_reason TEXT,
                     updated_at REAL NOT NULL,
+                    PRIMARY KEY (scope, document_id)
+                );
+                CREATE TABLE IF NOT EXISTS credit_notes (
+                    scope TEXT NOT NULL,
+                    document_id TEXT NOT NULL,
+                    original_document_id TEXT NOT NULL,
+                    amount TEXT NOT NULL,
+                    key_hash TEXT NOT NULL,
+                    created_at REAL NOT NULL,
                     PRIMARY KEY (scope, document_id)
                 );
                 """
@@ -332,6 +342,53 @@ class JobStore:
                 WHERE document_status.status != 'void'
                 """,
                 (self.scope, document_id, status, key_hash, void_reason, time.time()),
+            )
+        finally:
+            connection.close()
+
+    def credit_problem(self, *, original_document_id: str, original_amount: Decimal, amount: Decimal, key_hash: str) -> str | None:
+        """Why a credit note of ``amount`` against ``original_document_id`` cannot be issued, or ``None``.
+
+        A void original takes no credit note, and the credit notes issued here
+        (void ones left out) never add up to more than the original's value.
+        """
+
+        connection = self._connect()
+        try:
+            original = connection.execute(
+                "SELECT status FROM document_status WHERE scope = ? AND document_id = ?",
+                (self.scope, original_document_id),
+            ).fetchone()
+            rows = connection.execute(
+                """
+                SELECT credit_notes.amount FROM credit_notes
+                LEFT JOIN document_status ON document_status.scope = credit_notes.scope
+                    AND document_status.document_id = credit_notes.document_id
+                WHERE credit_notes.scope = ? AND credit_notes.original_document_id = ?
+                    AND credit_notes.key_hash != ? AND COALESCE(document_status.status, 'issued') != 'void'
+                """,
+                (self.scope, original_document_id, key_hash),
+            ).fetchall()
+        finally:
+            connection.close()
+        if original is not None and original["status"] == "void":
+            return "original_voided"
+        if sum((Decimal(row["amount"]) for row in rows), Decimal(0)) + amount > original_amount:
+            return "credit_exceeds_original"
+        return None
+
+    def record_credit(self, *, document_id: str, original_document_id: str, amount: Decimal, key_hash: str) -> None:
+        """Remember an accepted credit note so later ones against the same invoice add up."""
+
+        connection = self._connect()
+        try:
+            connection.execute(
+                """
+                INSERT INTO credit_notes (scope, document_id, original_document_id, amount, key_hash, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (scope, document_id) DO NOTHING
+                """,
+                (self.scope, document_id, original_document_id, f"{amount:.2f}", key_hash, time.time()),
             )
         finally:
             connection.close()

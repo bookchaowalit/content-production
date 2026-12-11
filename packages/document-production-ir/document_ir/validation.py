@@ -29,6 +29,40 @@ def thai_tax_id_valid(digits: str) -> bool:
     return (11 - total % 11) % 10 == int(digits[12])
 
 
+CREDIT_NOTE_TEMPLATE = "credit-note"
+
+
+def _credit_note_issues(parsed: DocumentRequest) -> list[ValidationIssue]:
+    """§86/10: a credit note names the original tax invoice, its date, its value and the reason, and says ใบลดหนี้."""
+
+    credit = parsed.credit_note
+    if parsed.template_id != CREDIT_NOTE_TEMPLATE:
+        if credit is None:
+            return []
+        return [_issue("credit_note_not_allowed", "credit_note", "credit_note is only for template credit-note")]
+    issues: list[ValidationIssue] = []
+    if credit is None:
+        issues.append(_issue("credit_note_required", "credit_note",
+                             "name the original tax invoice (number, date, value before VAT) and the reason"))
+    else:
+        if credit.original_amount <= 0:
+            issues.append(_issue("credit_note_original_amount_invalid", "credit_note.original_amount",
+                                 "original_amount is the original invoice's value before VAT and must be above 0"))
+        if credit.original_issue_date > parsed.issue_date:
+            issues.append(_issue("original_after_credit_note", "credit_note.original_issue_date",
+                                 "the original tax invoice cannot be dated after the credit note"))
+        if parsed.document_id and credit.original_document_id == parsed.document_id:
+            issues.append(_issue("credit_note_references_itself", "credit_note.original_document_id",
+                                 "a credit note needs its own number, not the original invoice's"))
+    if parsed.withholding_tax_rate is not None:
+        issues.append(_issue("withholding_not_for_credit_note", "withholding_tax_rate", "a credit note carries no withholding tax"))
+    thai = parsed.locale.lower().startswith("th")
+    word = "ใบลดหนี้" if thai else "credit note"
+    if parsed.title and word not in (parsed.title if thai else parsed.title.casefold()):
+        issues.append(_issue("credit_note_title", "title", f"the title must say {word}"))
+    return issues
+
+
 def validate_request(request: Mapping[str, Any] | DocumentRequest) -> list[ValidationIssue]:
     """Return stable, actionable issues without mutating the supplied value."""
 
@@ -62,6 +96,7 @@ def validate_request(request: Mapping[str, Any] | DocumentRequest) -> list[Valid
         issues.append(_issue("void_reason_without_void", "void_reason", "void_reason is only for status void"))
     if not parsed.title:
         issues.append(_issue("title_required", "title", "title is required"))
+    issues.extend(_credit_note_issues(parsed))
     if not parsed.customer_name:
         issues.append(_issue("customer_name_required", "customer_name", "customer_name is required"))
     if parsed.currency not in SUPPORTED_CURRENCIES:
