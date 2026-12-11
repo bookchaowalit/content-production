@@ -286,13 +286,33 @@ field with the issuer's certificate:
     passphrase (keep it readable by the service only);
   - `DOCUMENT_PRODUCTION_SIGNING_CHAIN` (optional): a PEM file with the
     intermediate certificates;
-  - `DOCUMENT_PRODUCTION_SIGNING_TSA_URL` (optional): an RFC 3161 time-stamp
-    server. With it the signature is PAdES B-T, without it B-B.
+  - `DOCUMENT_PRODUCTION_SIGNING_TSA_URL`: an RFC 3161 time-stamp server
+    (needed from B-T up);
+  - `DOCUMENT_PRODUCTION_SIGNING_LEVEL`: `B-B`, `B-T`, `B-LT` or `B-LTA`.
+    Default: B-T when a time-stamp server is set, B-B when not;
+  - `DOCUMENT_PRODUCTION_SIGNING_TRUST_ROOTS`: a PEM file with the root
+    certificates of the signer's CA and the time-stamp server's CA (needed for
+    B-LT and B-LTA).
+- Levels:
+  - **B-B**: the signature only.
+  - **B-T**: adds a time-stamp from the server, proving when it was signed.
+  - **B-LT**: also fetches OCSP/CRL answers for the certificates when signing
+    and stores them, with the certificates, in the PDF's document security
+    store (DSS). A reader can then check the signature years later, after the
+    certificate has expired or the CA's servers are gone. The service needs
+    network access to the CA's OCSP/CRL servers when signing.
+  - **B-LTA**: also adds an archive time-stamp (field `archive_timestamp`)
+    over all of that. A later time-stamp can renew it before the time-stamp
+    server's certificate expires; this service does not renew it.
 - When signing is asked for but the certificate is missing or will not open,
   the render fails with `PDF signing failed: …`. The message never contains
   the passphrase.
-- QA checks that the field is signed, that the signature matches the bytes
-  and that it covers the whole file (`pdf_signature_invalid`). Whether a reader
+- QA checks that the field is signed and that the signature matches the
+  bytes. It also checks what the level adds: the signature time-stamp (B-T),
+  OCSP/CRL data in the DSS (B-LT), and an intact archive time-stamp (B-LTA).
+  Only the DSS and the archive time-stamp may follow the signature
+  (`pdf_signature_invalid`). A B-LT file whose revocation data could not be
+  fetched is not accepted. Whether a reader
   trusts the certificate depends on who issued it (for example a Thai CA on
   Adobe's trust list). A self-signed certificate shows as "validity unknown".
 - Only one signer can be signed by the engine. The DOCX is not signed: sign it

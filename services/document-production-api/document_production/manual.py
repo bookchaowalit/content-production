@@ -244,6 +244,12 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
                 value=f"ช่อง signature_{number}",
                 section="บันทึกและส่งออก",
             )
+            guide.step(
+                "ให้ตรวจลายเซ็นได้อีกหลายปี (LTV): คลิกขวาที่ลายเซ็น เพิ่มข้อมูลตรวจสอบ แล้วบันทึก",
+                tool="คลิกขวาที่ลายเซ็น ▸ Add Verification Information",
+                target=signature.label,
+                section="บันทึกและส่งออก",
+            )
     guide.checks = [
         f"มี {len(ir.sections)} หัวข้อระดับ Heading 1" + (f" + {totals_heading(ir)}" if ir.derived_totals else ""),
         "ตัวเลขทุกตัวตรงกับ `document.docx` ที่เครื่องมือสร้าง (เปิดคู่กันแล้วเทียบ)",

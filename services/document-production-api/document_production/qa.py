@@ -14,7 +14,7 @@ from document_ir import ArtifactRef, DocumentIR
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError, PdfStreamError
 
-from .pdf_signing import check_signature
+from .pdf_signing import ARCHIVE_TIMESTAMP_FIELD, check_signature
 from .renderers import _header_lines, signature_texts, totals_lines
 
 
@@ -55,6 +55,12 @@ def _critical_texts(ir: DocumentIR) -> list[str]:
 
 
 OFFICE_NS = "{urn:schemas-microsoft-com:office:office}"
+
+
+def _field_type(field: Any) -> str | None:
+    value = field.get("/V")
+    value = value.get_object() if hasattr(value, "get_object") else value
+    return value.get("/Type") if hasattr(value, "get") else None
 
 
 def _docx_root(path: Path) -> ElementTree.Element:
@@ -125,7 +131,12 @@ def qa_document(ir: DocumentIR, artifacts: list[ArtifactRef], output_dir: str | 
                         issues.append(_issue("document_text_missing", f"{artifact.filename}: {expected}"))
                 if ir.signatures:
                     fields = PdfReader(str(path)).get_fields() or {}
-                    signable = [name for name, field in fields.items() if field.get("/FT") == "/Sig"]
+                    # A B-LTA archive time-stamp is a /Sig field too, but not a place to sign.
+                    signable = [
+                        name
+                        for name, field in fields.items()
+                        if field.get("/FT") == "/Sig" and name != ARCHIVE_TIMESTAMP_FIELD and _field_type(field) != "/DocTimeStamp"
+                    ]
                     if len(signable) != len(ir.signatures):
                         issues.append(_issue("signature_field_missing", f"{artifact.filename}: {len(signable)} of {len(ir.signatures)}"))
                     for number, signature in enumerate(ir.signatures, start=1):
