@@ -44,6 +44,7 @@ CHECKER_ID = f"plain-writing/check_writing@{CHECKER_SOURCE['commit'][:7]}"
 TEMPLATE_TYPES: dict[str, str] = {
     "invoice": "report",
     "quotation": "report",
+    "credit-note": "report",
     "proposal": "proposal",
     "report": "report",
     "spec-sheet": "report",

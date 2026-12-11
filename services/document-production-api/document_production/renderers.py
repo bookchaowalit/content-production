@@ -42,7 +42,7 @@ from reportlab.platypus import (
 
 from .thai_text import baht_text, has_thai, wrap_lines
 
-SUPPORTED_TEMPLATES = frozenset({"invoice@1", "quotation@1", "proposal@1", "transcript@1", "report@1", "spec-sheet@1"})
+SUPPORTED_TEMPLATES = frozenset({"invoice@1", "quotation@1", "credit-note@1", "proposal@1", "transcript@1", "report@1", "spec-sheet@1"})
 PDF_FONT_NAME = "DocumentProductionUnicode"
 DOCX_SIDE_MARGIN_INCHES = 1.25
 # Font the DOCX "Normal" style names for Latin and complex (Thai) script; the
@@ -83,6 +83,23 @@ TOTAL_LABELS = {
         "grand_total": "Total",
         "withholding_tax": "Withholding tax",
         "net_payable": "Net payable",
+    },
+}
+# Credit notes (§86/10) name every amount after the original tax invoice.
+CREDIT_NOTE_LABELS = {
+    "th": {
+        "original_amount": "มูลค่าตามใบกำกับภาษีเดิม",
+        "corrected_amount": "มูลค่าที่ถูกต้อง",
+        "subtotal": "ผลต่าง (มูลค่าที่ลดลง)",
+        "tax_total": "ภาษีมูลค่าเพิ่มของผลต่าง",
+        "grand_total": "รวมลดหนี้ทั้งสิ้น",
+    },
+    "en": {
+        "original_amount": "Original invoice value",
+        "corrected_amount": "Correct value",
+        "subtotal": "Difference",
+        "tax_total": "VAT on the difference",
+        "grand_total": "Total credited",
     },
 }
 _MONEY_TEXT = re.compile(r"-?\d+\.\d{2}")
@@ -154,7 +171,18 @@ def _header_lines(ir: DocumentIR) -> tuple[str, ...]:
         lines = [f"ลูกค้า: {ir.customer_name}", f"เลขที่เอกสาร: {ir.document_id}", f"วันที่ออกเอกสาร: {issued}"]
     else:
         lines = [f"Customer: {ir.customer_name}", f"Document no.: {ir.document_id}", f"Issue date: {issued}"]
-    return (*lines, *_status_lines(ir))
+    return (*lines, *_credit_note_lines(ir), *_status_lines(ir))
+
+
+def _credit_note_lines(ir: DocumentIR) -> list[str]:
+    """The original tax invoice a credit note refers to: its number and date."""
+
+    if ir.credit_note is None:
+        return []
+    original = display_date(ir.credit_note.original_issue_date, ir.locale)
+    if is_thai_locale(ir.locale):
+        return [f"อ้างอิงใบกำกับภาษีเลขที่: {ir.credit_note.original_document_id}", f"ใบกำกับภาษีลงวันที่: {original}"]
+    return [f"Original tax invoice no.: {ir.credit_note.original_document_id}", f"Original invoice date: {original}"]
 
 
 def split_label(line: str) -> tuple[str, str]:
@@ -188,6 +216,8 @@ def totals_lines(ir: DocumentIR) -> list[str]:
 
     thai = is_thai_locale(ir.locale)
     labels = TOTAL_LABELS["th" if thai else "en"]
+    if ir.credit_note is not None:
+        labels = {**labels, **CREDIT_NOTE_LABELS["th" if thai else "en"]}
     currency = "บาท" if thai and ir.currency == "THB" else ir.currency
     lines = [f"{labels.get(name, name)}: {display_money(value)} {currency}" for name, value in ir.derived_totals.items()]
     words = amount_in_words_line(ir)

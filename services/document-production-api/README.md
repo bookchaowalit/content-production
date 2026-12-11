@@ -184,6 +184,42 @@ otherwise):
   (`status`, and `void_reason` for void). Issued requests and IRs dump and
   hash exactly as before.
 
+## Credit note (ใบลดหนี้, Revenue Code §86/10)
+
+`credit-note@1` takes the same request as `invoice@1` plus `credit_note`:
+
+```json
+"template_id": "credit-note", "template_version": "1", "numbering": {"series": "CN"},
+"title": "ใบลดหนี้ / ใบกำกับภาษี",
+"credit_note": {"original_document_id": "INV-2569-0001", "original_issue_date": "2026-12-01",
+                "original_amount": "10000.00", "reason": "ลูกค้าคืนสินค้าชำรุด 2 ชิ้น"},
+"line_items": [{"description": "คืนสินค้า", "quantity": "2", "unit_price": "1000.00", "tax_rate": "7"}]
+```
+
+- The line items are what is credited (the difference). `original_amount` is
+  the original tax invoice's value before VAT.
+- Printed, in both files and checked by QA: the original invoice's number and
+  date under the issue date (`อ้างอิงใบกำกับภาษีเลขที่:`, `ใบกำกับภาษีลงวันที่:`),
+  a `เหตุผลที่ลดหนี้` section, then the totals in §86/10 order:
+  `มูลค่าตามใบกำกับภาษีเดิม`, `มูลค่าที่ถูกต้อง`, `ผลต่าง (มูลค่าที่ลดลง)`,
+  `ภาษีมูลค่าเพิ่มของผลต่าง`, `รวมลดหนี้ทั้งสิ้น` and the amount in words.
+  English locales get the same in English.
+- Rules: `credit_note` is required here (`credit_note_required`) and refused on
+  other templates (`credit_note_not_allowed`); the title must say `ใบลดหนี้`
+  (`credit note` outside `th*` locales, `credit_note_title`); the original must
+  be dated on or before the credit note (`original_after_credit_note`), have its
+  own number (`credit_note_references_itself`) and a value above 0; no
+  withholding tax (`withholding_not_for_credit_note`).
+- Running total per original invoice: issued credit notes are recorded in
+  `jobs.sqlite3` (table `credit_notes`). A new one is refused when, with the
+  ones already issued in the same output root, it goes over `original_amount`
+  (`credit_exceeds_original`), or when the original was voided there
+  (`original_voided`). Drafts, failed jobs and voided credit notes do not count;
+  a replay is not counted twice. An original issued elsewhere is accepted as
+  stated.
+- Draft and void work as for invoices. Other requests and IRs dump and hash
+  exactly as before.
+
 ## Issuer letterhead
 
 - `issuer` (optional) on `invoice@1` and `quotation@1` prints a letterhead above

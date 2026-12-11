@@ -33,6 +33,7 @@ Before this pass (service `docs/PARITY.md`, Word + invoicing software only):
 | Amount in Thai words (…บาทถ้วน) | Excel `BAHTTEXT`; Word and Docs have no built-in | **have (new)** | — | `thai_text.baht_text` for THB + `th*` documents, in DOCX, PDF, QA and the Word guide | LOGIC |
 | Discounts, deposits, rounding adjustments | invoicing tools | missing | P2 | | LOGIC |
 | Running document number, status draft/issued/void | invoicing tools | have (new) | P2 | `numbering` {series, reset yearly/never}: the job runner assigns `INV-2569-0001` from a counter in `jobs.sqlite3`, bound to the idempotency key, failed jobs give the last number back. `status` draft (no number taken, marked ร่าง/DRAFT) or void (`void_reason`; only a number issued in the same output root, never issued again) | LOGIC |
+| Credit note (ใบลดหนี้, §86/10) | Thai accounting tools (Word/Docs: by hand) | have (new) | P2 | `credit-note@1`: original invoice number, date and value, correct value, difference, VAT on the difference, reason; credits per invoice may not exceed its value; a voided invoice takes none. Debit note (§86/9) missing | LOGIC |
 | Watermark (DRAFT / COPY) | Design ▸ Watermark, Acrobat Edit PDF ▸ Watermark | partial (new) | P2 | Drafts and void documents only: a faint diagonal ร่าง/ยกเลิก (DRAFT/VOID) on every PDF page, and the same word large in the DOCX page header; no COPY mark or own text | LOGIC |
 | Thai fonts embedded in the PDF | Word/Docs embed on export | have | — | one TTF covering Latin, digits and every Thai code point with real glyphs; a configured incomplete font fails loudly | LOGIC |
 | Thai line breaking in the DOCX | Word, Writer and Docs break Thai by dictionary | have | — | the DOCX carries plain text; the program that opens it breaks lines | LOGIC |
@@ -112,13 +113,18 @@ Spec: [2026-11-12-documents-parity.md](../superpowers/specs/2026-11-12-documents
    needs a number issued in the same output root, records it as void in
    `jobs.sqlite3`, and that number is never issued or voided again. Tests:
    `tests/test_status.py`.
+10. **Credit note** (`credit-note@1`, ใบลดหนี้ §86/10): original invoice number,
+    date and value, correct value, difference, VAT on the difference and the
+    reason, all printed and checked by QA; credit notes against one invoice may
+    not add up to more than its value, and a voided invoice takes none. Tests:
+    `tests/test_credit_note.py`.
 
 ## Roadmap (prioritised)
 
 1. P2 — A §86/4 full tax invoice: seller and buyer details, running numbers and
    draft/issued/void status are done; check it item by item against the Revenue
-   Department's list before the engine claims it. A credit note for a void invoice
-   is not built yet.
+   Department's list before the engine claims it. Credit notes (§86/10) are
+   built; a debit note (ใบเพิ่มหนี้, §86/9) is not.
 2. P2 — Discounts and deposits in the recipe (QA arithmetic extended the same way as withholding).
 3. P2 — Accessibility: image alt text, `w:lang` = th-TH, tagged PDF; then PDF/A with veraPDF.
 4. P2 — Signature line placeholder in the DOCX and a signature field in the PDF.
