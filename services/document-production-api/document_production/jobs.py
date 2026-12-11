@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from document_ir import DocumentRequest
+from document_ir import DocumentRequest, ValidationIssue
 from production_trace import TraceRecorder
 from pydantic import ValidationError
 
@@ -215,6 +215,8 @@ def run_document_job(
     job_id = claim.job_id
     job_dir = root / "jobs" / job_id
     numbering = getattr(parsed, "numbering", None)
+    # Only requests that carry a status (invoice@1, quotation@1) are tracked.
+    doc_status = getattr(parsed, "status", None)
     assigned: dict[str, Any] | None = None
 
     def fail_job() -> None:
@@ -242,7 +244,7 @@ def run_document_job(
     try:
         with trace.step("validate", "parse_request", schema=parsed.schema_version):
             pass
-        if numbering is not None and parsed.document_id is None:
+        if numbering is not None and parsed.document_id is None and doc_status != "draft":
             with trace.step("numbering", "assign_document_number", series=numbering.series, reset=numbering.reset):
                 sequence, number = store.assign_number(
                     key_hash=key_hash,
@@ -253,6 +255,11 @@ def run_document_job(
             assigned = {"series": numbering.series, "sequence": sequence, "document_id": number}
             # The recipe sees an ordinary request with that number (numbering stays in the hash and manifest).
             parsed = parsed.model_copy(update={"document_id": number, "numbering": None})
+        if doc_status in ("issued", "void"):
+            # A quick lookup, kept out of the trace so issued jobs trace as before.
+            problem = store.status_problem(document_id=str(parsed.document_id), status=doc_status, key_hash=key_hash)
+            if problem is not None:
+                raise RequestValidationError([ValidationIssue(code=problem, path="document_id", message=_STATUS_PROBLEMS[problem])])
         with trace.step("recipe", "build_ir", recipe=recipe_version):
             ir = ir_builder(parsed)
         trace.ir_document(ir.model_dump(mode="json"), schema=ir.schema_version, path=job_dir / "ir.json")
@@ -307,8 +314,13 @@ def run_document_job(
             "qa": qa_payload,
             "cost_event": event.to_dict(),
         }
-        if manifest_metadata is not None or assigned is not None:
-            manifest["metadata"] = {**(manifest_metadata or {}), **({"numbering": assigned} if assigned else {})}
+        metadata = dict(manifest_metadata or {})
+        if assigned:
+            metadata["numbering"] = assigned
+        if doc_status in ("draft", "void"):
+            metadata["document_status"] = {"status": doc_status, **({"void_reason": parsed.void_reason} if doc_status == "void" else {})}
+        if manifest_metadata is not None or metadata:
+            manifest["metadata"] = metadata
         manifest_path = job_dir / "manifest.json"
         _atomic_json(manifest_path, manifest)
         _atomic_json(job_dir / "ir.json", ir.model_dump(mode="json"))
@@ -316,6 +328,8 @@ def run_document_job(
         for artifact in artifacts:
             trace.artifact(job_dir / artifact.filename, media_type=artifact.media_type)
         trace.finish(status=status, job_dir=job_dir, output_root=root, guide=build_word_guide(ir), qa=qa_payload)
+        if doc_status in ("issued", "void"):
+            store.record_status(document_id=str(parsed.document_id), status=doc_status, key_hash=key_hash, void_reason=parsed.void_reason)
         store.finish(job_id, state="accepted", manifest_path=str(manifest_path.relative_to(root)))
         return _from_manifest(manifest, manifest_path)
     except RequestValidationError as exc:
@@ -345,6 +359,13 @@ def run_document_job(
         _trace_failure(trace, job_dir, root, type(exc).__name__)
         fail_job()
         return JobResult(job_id, "failed", model_calls, [], {"status": "failed", "issues": [{"code": type(exc).__name__, "message": "job failed before acceptance"}], "page_count": None}, event.to_dict(), None, type(exc).__name__)
+
+
+_STATUS_PROBLEMS = {
+    "document_voided": "this document number was voided; issue a new number instead",
+    "document_not_issued": "only a document issued in this output root can be voided",
+    "document_already_void": "this document is already void",
+}
 
 
 def _trace_failure(trace: TraceRecorder, job_dir: Path, root: Path, code: str) -> None:

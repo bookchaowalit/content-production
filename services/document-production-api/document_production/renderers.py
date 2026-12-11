@@ -55,6 +55,9 @@ ACCENT_HEX = "1F4E79"
 TINT_HEX = "EAF1F8"
 RULE_HEX = "C9D3DF"
 MUTED_HEX = "5B6B7F"
+# Status marks: a draft in grey, a void document in red (7.0:1 on white).
+STATUS_HEX = {"draft": "6B7280", "void": "B3261E"}
+STATUS_STAMPS = {"th": {"draft": "ร่าง", "void": "ยกเลิก"}, "en": {"draft": "DRAFT", "void": "VOID"}}
 _NUMBER_CELL = re.compile(r"-?[\d,]+(?:\.\d+)?%?")
 
 THAI_MONTHS = (
@@ -123,13 +126,35 @@ def display_cell(ir: DocumentIR, value: str) -> str:
     return display_money(value) if ir.derived_totals else value
 
 
-def _header_lines(ir: DocumentIR) -> tuple[str, str, str]:
-    """Customer, document number and issue-date lines in the document language (Thai for th-* locales)."""
+def status_stamp(ir: DocumentIR) -> str | None:
+    """``ร่าง``/``DRAFT`` or ``ยกเลิก``/``VOID`` marked on every page; ``None`` for an issued document."""
+
+    if ir.status == "issued":
+        return None
+    return STATUS_STAMPS["th" if is_thai_locale(ir.locale) else "en"][ir.status]
+
+
+def _status_lines(ir: DocumentIR) -> list[str]:
+    if ir.status == "issued":
+        return []
+    if is_thai_locale(ir.locale):
+        if ir.status == "draft":
+            return ["สถานะ: ร่าง ยังไม่ใช่ฉบับจริง"]
+        return ["สถานะ: ยกเลิกแล้ว", f"เหตุผลที่ยกเลิก: {ir.void_reason}"]
+    if ir.status == "draft":
+        return ["Status: Draft, not yet issued"]
+    return ["Status: Void", f"Reason: {ir.void_reason}"]
+
+
+def _header_lines(ir: DocumentIR) -> tuple[str, ...]:
+    """Customer, document number, issue-date and (for a draft or void document) status lines, in the document language."""
 
     issued = display_date(ir.issue_date, ir.locale)
     if is_thai_locale(ir.locale):
-        return f"ลูกค้า: {ir.customer_name}", f"เลขที่เอกสาร: {ir.document_id}", f"วันที่ออกเอกสาร: {issued}"
-    return f"Customer: {ir.customer_name}", f"Document no.: {ir.document_id}", f"Issue date: {issued}"
+        lines = [f"ลูกค้า: {ir.customer_name}", f"เลขที่เอกสาร: {ir.document_id}", f"วันที่ออกเอกสาร: {issued}"]
+    else:
+        lines = [f"Customer: {ir.customer_name}", f"Document no.: {ir.document_id}", f"Issue date: {issued}"]
+    return (*lines, *_status_lines(ir))
 
 
 def split_label(line: str) -> tuple[str, str]:
@@ -310,6 +335,20 @@ def _add_docx_page_footer(document: Any, ir: DocumentIR) -> None:
             run._r.append(field)
 
 
+def _add_docx_status_header(document: Any, ir: DocumentIR) -> None:
+    """Print ``ร่าง``/``ยกเลิก`` large at the top right of every page (the page header)."""
+
+    stamp = status_stamp(ir)
+    if stamp is None:
+        return
+    paragraph = document.sections[0].header.paragraphs[0]
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    run = paragraph.add_run(stamp)
+    run.bold = True
+    run.font.size = Pt(18)
+    run.font.color.rgb = RGBColor.from_string(STATUS_HEX[ir.status])
+
+
 def _set_docx_font(document: Any) -> None:
     normal = document.styles["Normal"]
     normal.font.name = DOCX_FONT
@@ -467,6 +506,7 @@ def _render_docx(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
         _set_docx_font(document)
         _set_docx_styles(document)
         _add_docx_page_footer(document, ir)
+        _add_docx_status_header(document, ir)
         _docx_letterhead(document, ir)
         document.add_heading(ir.title, level=0)
         customer, *details = _header_lines(ir)
@@ -781,9 +821,22 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
 
         document = SimpleDocTemplate(str(temporary), pagesize=A4, rightMargin=15 * mm, leftMargin=15 * mm, topMargin=15 * mm, bottomMargin=15 * mm)
         label = _pdf_value(_footer_label(ir), font_name)
+        stamp = status_stamp(ir)
 
         def footer(canvas: Any, template: Any) -> None:
             canvas.saveState()
+            if stamp is not None:
+                # A large, faint diagonal stamp under the page content.
+                canvas.saveState()
+                # Sized so the word spans about 190 mm, whether short (ร่าง) or long (DRAFT).
+                size = min(200.0, 100 * 190 * mm / canvas.stringWidth(stamp, bold_name, 100))
+                canvas.setFont(bold_name, size)
+                canvas.setFillColor(colors.HexColor(f"#{STATUS_HEX[ir.status]}"))
+                canvas.setFillAlpha(0.16 if ir.status == "draft" else 0.13)
+                canvas.translate(A4[0] / 2, A4[1] / 2)
+                canvas.rotate(35)
+                canvas.drawCentredString(0, -size / 3, _pdf_value(stamp, bold_name))
+                canvas.restoreState()
             canvas.setFont(font_name, 8)
             canvas.setFillColor(muted)
             canvas.drawRightString(A4[0] - 15 * mm, 8 * mm, f"{label}{template.page}")

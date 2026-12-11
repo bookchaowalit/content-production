@@ -83,6 +83,11 @@ class NumberingInput(ContractModel):
     reset: Literal["yearly", "never"] = "yearly"
 
 
+# draft: no number is taken and every page is marked as a draft; issued: the
+# normal document; void: a cancelled copy of an issued document.
+DocumentStatus = Literal["draft", "issued", "void"]
+
+
 class DocumentRequest(ContractModel):
     schema_version: str = "document-request.v1"
     template_id: str
@@ -90,6 +95,9 @@ class DocumentRequest(ContractModel):
     # Either a caller-supplied number, or ``numbering`` and the job runner assigns one.
     document_id: str | None = None
     numbering: NumberingInput | None = None
+    status: DocumentStatus = "issued"
+    # Why an issued document is cancelled; required with status "void" only.
+    void_reason: str | None = Field(default=None, min_length=1, max_length=300)
     locale: str = "th-TH"
     currency: str
     title: str
@@ -116,11 +124,13 @@ class DocumentRequest(ContractModel):
         # Fields added after v1 shipped are left out when unset, so a request
         # dumps (and hashes for idempotency) exactly as it did before them.
         data: dict[str, Any] = handler(self)
-        for key in ("document_id", "numbering", "withholding_tax_rate", "issuer", "customer_tax_id", "customer_branch"):
+        for key in ("document_id", "numbering", "void_reason", "withholding_tax_rate", "issuer", "customer_tax_id", "customer_branch"):
             if key in data and data[key] is None:
                 del data[key]
         if data.get("customer_address") == []:
             del data["customer_address"]
+        if data.get("status") == "issued":
+            del data["status"]
         return data
 
 
@@ -173,15 +183,20 @@ class DocumentIR(ContractModel):
     issuer: DocumentIssuer | None = None
     # Ready-labelled buyer lines under the customer line (address, tax ID with branch).
     customer_lines: list[str] = Field(default_factory=list)
+    status: DocumentStatus = "issued"
+    void_reason: str | None = None
 
     @model_serializer(mode="wrap")
     def _omit_unset_parties(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        # Documents without an issuer or buyer details dump exactly as they did before those fields existed.
+        # Issued documents without an issuer or buyer details dump exactly as they did before those fields existed.
         data: dict[str, Any] = handler(self)
-        if "issuer" in data and data["issuer"] is None:
-            del data["issuer"]
+        for key in ("issuer", "void_reason"):
+            if key in data and data[key] is None:
+                del data[key]
         if data.get("customer_lines") == []:
             del data["customer_lines"]
+        if data.get("status") == "issued":
+            del data["status"]
         return data
 
 

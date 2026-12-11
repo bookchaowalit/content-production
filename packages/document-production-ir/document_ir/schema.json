@@ -11,6 +11,8 @@
     "template_version": {"type": "string", "minLength": 1},
     "document_id": {"type": ["string", "null"], "minLength": 1, "description": "The document number; leave it out and set numbering to have one assigned."},
     "numbering": {"description": "Ask for the next running number instead of document_id (exactly one of the two). yearly: SERIES-YEAR-0001 by issue date, Buddhist year for th-* locales; never: SERIES-0001.", "anyOf": [{"type": "object", "additionalProperties": false, "required": ["series"], "properties": {"series": {"type": "string", "minLength": 1, "maxLength": 16, "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*$"}, "reset": {"type": "string", "enum": ["yearly", "never"]}}}, {"type": "null"}]},
+    "status": {"type": "string", "enum": ["draft", "issued", "void"], "description": "draft: no number is taken (numbering is ignored) and every page is marked as a draft; issued (default); void: a cancelled copy of a document issued in the same output root, with void_reason."},
+    "void_reason": {"type": ["string", "null"], "minLength": 1, "maxLength": 300, "description": "Why the document is cancelled; required with status void, not allowed otherwise."},
     "locale": {"type": "string", "minLength": 2},
     "currency": {"type": "string", "enum": ["THB", "USD", "EUR"]},
     "title": {"type": "string", "minLength": 1},

@@ -29,6 +29,8 @@ _ITEM_LABELS = {
     "quotation-th": ("รายการเสนอราคา", _THAI_COLUMNS),
 }
 _NOTES_HEADINGS = {"default": "Notes", "th": "หมายเหตุ"}
+# Shown in place of the number on a draft that has none yet.
+_DRAFT_NUMBER = {"default": "DRAFT", "th": "ร่าง"}
 # (tax ID label, branch label) for the letterhead.
 _ISSUER_LABELS = {"default": ("Tax ID", "Branch"), "th": ("เลขประจำตัวผู้เสียภาษี", "สาขา")}
 
@@ -90,7 +92,7 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
 
     parsed = request if isinstance(request, DocumentRequest) else DocumentRequest.model_validate(request)
     issues = validate_request(parsed)
-    if not issues and parsed.document_id is None:
+    if not issues and parsed.document_id is None and parsed.status != "draft":
         issues.append(ValidationIssue(code="document_number_not_assigned", path="numbering",
                                       message="numbering is assigned by the job runner (render); build_document_ir needs document_id"))
     if parsed.template_id not in RECIPE_IDS or parsed.template_version != "1":
@@ -142,8 +144,9 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         derived_totals["net_payable"] = _money_text(grand_total - withholding)
         assumptions["withholding_tax_rate"] = f"{parsed.withholding_tax_rate:g}"
     issuer = _issuer(parsed, thai, image_root, assumptions)
+    document_id = parsed.document_id or _DRAFT_NUMBER["th" if thai else "default"]
     return DocumentIR(
-        document_id=str(parsed.document_id),
+        document_id=document_id,
         template_ref=f"{parsed.template_id}@{parsed.template_version}",
         locale=parsed.locale,
         currency=parsed.currency,
@@ -152,8 +155,10 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         issue_date=parsed.issue_date,
         sections=sections,
         derived_totals=derived_totals,
-        source_refs=[f"request:{parsed.document_id}"],
+        source_refs=[f"request:{document_id}"],
         assumptions=assumptions,
         issuer=issuer,
         customer_lines=[*parsed.customer_address, *_tax_line(parsed.customer_tax_id, parsed.customer_branch, thai)],
+        status=parsed.status,
+        void_reason=parsed.void_reason,
     )
