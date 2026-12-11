@@ -6,9 +6,11 @@ import hashlib
 import os
 import re
 import tempfile
+import uuid
 from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
@@ -16,9 +18,11 @@ from xml.sax.saxutils import escape
 from document_ir import ArtifactRef, DocumentImage, DocumentIR
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches, Mm, Pt, RGBColor
+from PIL import Image as PILImage
+from PIL import ImageDraw, ImageFont
 from pypdf import PdfReader
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
@@ -520,33 +524,102 @@ def signature_texts(ir: DocumentIR) -> list[tuple[str, str, str]]:
     return [(f"({signature.name})" if signature.name else blank, signature.label, date_line) for signature in ir.signatures]
 
 
+VML_NS = 'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"'
+# Word's picture-frame shape type; a signature line is a picture of this type.
+VML_PICTURE_SHAPETYPE = (
+    '<v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" '
+    'path="m@4@5l@4@11@9@11@9@5xe" filled="f" stroked="f"><v:stroke joinstyle="miter"/><v:formulas>'
+    + "".join(
+        f'<v:f eqn="{eqn}"/>'
+        for eqn in (
+            "if lineDrawn pixelLineWidth 0", "sum @0 1 0", "sum 0 0 @1", "prod @2 1 2", "prod @3 21600 pixelWidth",
+            "prod @3 21600 pixelHeight", "sum @0 0 1", "prod @6 1 2", "prod @7 21600 pixelWidth", "sum @8 21600 0",
+            "prod @7 21600 pixelHeight", "sum @10 21600 0",
+        )
+    )
+    + '</v:formulas><v:path o:extrusionok="f" gradientshapeok="t" o:connecttype="rect"/>'
+    '<o:lock v:ext="edit" aspectratio="t"/></v:shapetype>'
+)
+# Height of a Word signature line picture; Word's own default is 192 x 96 pt.
+SIGNATURE_LINE_HEIGHT_PT = 96
+SIGNATURE_LINE_MAX_WIDTH_PT = 192
+
+
+def _attr(value: str) -> str:
+    return escape(value, {'"': "&quot;"})
+
+
+def _signature_font(size: float) -> Any:
+    path = _registered_font_path.get("path") if _font_name() == PDF_FONT_NAME else None
+    return ImageFont.truetype(path, size) if path else ImageFont.load_default(size)
+
+
+def signature_line_png(name: str, label: str, width_pt: float, height_pt: float = SIGNATURE_LINE_HEIGHT_PT) -> bytes:
+    """The unsigned picture Word shows for a signature line: an X, the line, then name and role centred under it."""
+
+    scale = 4  # pixels per point, so the picture stays sharp when printed
+    width, height = int(width_pt * scale), int(height_pt * scale)
+    image = PILImage.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(image)
+    margin, line_y = 4 * scale, int(height * 0.58)
+    draw.line((margin, line_y, width - margin, line_y), fill="black", width=scale)
+    draw.text((margin, line_y - 3 * scale), "X", font=_signature_font(22 * scale), fill="black", anchor="ls")
+    top = line_y + 4 * scale
+    for value, size, color in ((name, 11, "black"), (label, 10, f"#{MUTED_HEX}")):
+        font = _signature_font(size * scale)
+        while size > 6 and draw.textlength(value, font=font) > width - 2 * margin:
+            size -= 0.5
+            font = _signature_font(size * scale)
+        draw.text((width / 2, top), value, font=font, fill=color, anchor="ma")
+        top += int(size * 1.5 * scale)
+    buffer = BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def _signature_line_run(document: Any, ir: DocumentIR, number: int, name: str, label: str, width_pt: float) -> Any:
+    """A ``w:r`` holding a Word Signature Line (Insert > Text > Signature Line) for one signer."""
+
+    signer = ir.signatures[number - 1]
+    picture = signature_line_png(name, label, width_pt)
+    relationship, _ = document.part.get_or_add_image(BytesIO(picture))
+    # Stable per document and signer, so the same request gives the same DOCX.
+    line_id = "{" + str(uuid.uuid5(uuid.NAMESPACE_URL, f"signature-line:{ir.document_id}:{number}")).upper() + "}"
+    instructions = "ตรวจเอกสารให้ถูกต้องก่อนลงนาม" if is_thai_locale(ir.locale) else "Check the document before you sign it."
+    return parse_xml(
+        f'<w:r {nsdecls("w", "r")} {VML_NS}><w:pict>'
+        + (VML_PICTURE_SHAPETYPE if number == 1 else "")
+        + f'<v:shape id="SignatureLine{number}" o:spid="_x0000_i{1024 + number}" type="#_x0000_t75" '
+        f'alt="Microsoft Office Signature Line..." style="width:{width_pt:.0f}pt;height:{SIGNATURE_LINE_HEIGHT_PT}pt">'
+        f'<v:imagedata r:id="{relationship}" o:title=""/>'
+        '<o:lock v:ext="edit" ungrouping="t" rotation="t" cropping="t" verticies="t" text="t" grouping="t"/>'
+        f'<o:signatureline v:ext="edit" id="{line_id}" provid="{{00000000-0000-0000-0000-000000000000}}" '
+        f'o:suggestedsigner="{_attr(signer.name or "")}" o:suggestedsigner2="{_attr(signer.label)}" o:suggestedsigneremail="" '
+        f'o:signinginstructions="{_attr(instructions)}" signinginstructionsset="t" showsigndate="f" issignatureline="t"/>'
+        "</v:shape></w:pict></w:r>"
+    )
+
+
 def _docx_signatures(document: Any, ir: DocumentIR, text_width: int) -> None:
-    """A borderless table with one column per signer: space, a line to sign on, name, role and date, centred."""
+    """A borderless table with one column per signer: a Word Signature Line (line, name, role) and a date to fill in."""
 
     document.add_paragraph().paragraph_format.keep_with_next = True
     table = document.add_table(rows=1, cols=len(ir.signatures))
     width = int(text_width / len(ir.signatures))
-    for cell, (name, label, date_line) in zip(table.rows[0].cells, signature_texts(ir)):
+    line_width_pt = min(SIGNATURE_LINE_MAX_WIDTH_PT, width / 12700 - 12)
+    for number, (cell, (name, label, date_line)) in enumerate(zip(table.rows[0].cells, signature_texts(ir)), start=1):
         cell.width = width
-        space = cell.paragraphs[0]
-        space.paragraph_format.space_before = Pt(SIGNATURE_SPACE_MM * 72 / 25.4 - 12)
-        space.paragraph_format.keep_with_next = True
-        line = cell.add_paragraph()
+        line = cell.paragraphs[0]
+        line.alignment = WD_ALIGN_PARAGRAPH.CENTER
         line.paragraph_format.keep_with_next = True
-        border = OxmlElement("w:pBdr")
-        border.append(_border("bottom", size=6, color="000000"))
-        line.paragraph_format.left_indent = line.paragraph_format.right_indent = Mm(6)
-        line._p.get_or_add_pPr().append(border)
-        for number, value in enumerate((name, label, date_line)):
-            paragraph = cell.add_paragraph(value)
-            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            paragraph.paragraph_format.space_after = Pt(0)
-            if number < 2:
-                paragraph.paragraph_format.keep_with_next = True
-            if number == 2:
-                for run in paragraph.runs:
-                    run.font.size = Pt(9)
-                    run.font.color.rgb = RGBColor.from_string(MUTED_HEX)
+        line.paragraph_format.space_after = Pt(0)
+        line._p.append(_signature_line_run(document, ir, number, name, label, line_width_pt))
+        paragraph = cell.add_paragraph(date_line)
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        paragraph.paragraph_format.space_after = Pt(0)
+        for run in paragraph.runs:
+            run.font.size = Pt(9)
+            run.font.color.rgb = RGBColor.from_string(MUTED_HEX)
 
 
 class _SignatureField(Flowable):
