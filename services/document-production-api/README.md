@@ -252,15 +252,18 @@ there is no `name`), the `label` (who signs, up to 60 characters) and a date to
 fill in (`วันที่ ......../......../........`, `Date …` outside `th*`). The block
 is never split across pages.
 
-- DOCX: a table without borders, one column per signer; the line is a bottom
-  border on an empty paragraph. The Word guide adds the same steps under
-  `ช่องลงนาม` and points to Insert ▸ Text ▸ Signature Line for a Word digital
-  signature.
+- DOCX: a table without borders, one column per signer. Each column holds a
+  Word Signature Line (the object Insert ▸ Text ▸ Signature Line makes): its
+  picture shows an X, the line, the name and the label; the suggested signer,
+  title and signing note are set, so a signer double-clicks it in Word to sign
+  with a certificate. The date line sits under it as text. The Word guide adds
+  the same steps under `ช่องลงนาม`.
 - PDF: an empty signature field (`/FT /Sig`, `signature_1` …) sits over each
   line, so Acrobat, Foxit and other readers can sign it with a certificate or
   Fill & Sign. The engine does not sign anything itself.
-- QA looks for each name and label in both files and counts the signature
-  fields in the PDF (`signature_field_missing`). Requests and IRs without
+- QA looks for each name and label in both files (in the DOCX, the signer
+  and title of each signature line) and counts the signature lines in the
+  DOCX and the signature fields in the PDF (`signature_field_missing`). Requests and IRs without
   `signatures` dump, hash and render exactly as before.
 
 ## Issuer letterhead

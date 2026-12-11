@@ -53,10 +53,31 @@ def _critical_texts(ir: DocumentIR) -> list[str]:
     return [*issuer, ir.title, ir.customer_name, *_header_lines(ir), *ir.customer_lines, *reason, *totals_lines(ir), *signers]
 
 
-def _docx_text(path: Path) -> str:
+OFFICE_NS = "{urn:schemas-microsoft-com:office:office}"
+
+
+def _docx_root(path: Path) -> ElementTree.Element:
     with ZipFile(path) as archive:
-        root = ElementTree.fromstring(archive.read("word/document.xml"))
-    return " ".join(element.text or "" for element in root.iter() if element.tag.endswith("}t"))
+        return ElementTree.fromstring(archive.read("word/document.xml"))
+
+
+def docx_signature_lines(path: Path) -> list[tuple[str, str]]:
+    """``(suggested signer, title)`` of each Word Signature Line in the DOCX."""
+
+    return [
+        (element.get(f"{OFFICE_NS}suggestedsigner", ""), element.get(f"{OFFICE_NS}suggestedsigner2", ""))
+        for element in _docx_root(path).iter(f"{OFFICE_NS}signatureline")
+        if element.get("issignatureline") == "t"
+    ]
+
+
+def _docx_text(path: Path) -> str:
+    """Body text, plus the name and role drawn in each signature line picture, written as the PDF shows them."""
+
+    text = [element.text or "" for element in _docx_root(path).iter() if element.tag.endswith("}t")]
+    for signer, title in docx_signature_lines(path):
+        text.extend([f"({signer})" if signer else "", title])
+    return " ".join(text)
 
 
 def _pdf_text(path: Path) -> tuple[int, str]:
@@ -90,6 +111,9 @@ def qa_document(ir: DocumentIR, artifacts: list[ArtifactRef], output_dir: str | 
                 for expected in critical_texts:
                     if expected not in extracted:
                         issues.append(_issue("document_text_missing", f"{artifact.filename}: {expected}"))
+                lines = len(docx_signature_lines(path))
+                if lines != len(ir.signatures):
+                    issues.append(_issue("signature_field_missing", f"{artifact.filename}: {lines} of {len(ir.signatures)}"))
             elif artifact.media_type == "application/pdf":
                 actual_pages, raw_text = _pdf_text(path)
                 if artifact.page_count != actual_pages:
