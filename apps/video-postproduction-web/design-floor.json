@@ -1,0 +1,12 @@
+{
+  "floor": "1.0.0",
+  "public": true,
+  "target": {
+    "serve": ["npx", "next", "start", "--hostname", "127.0.0.1", "--port", "4683"],
+    "url": "http://127.0.0.1:4683/",
+    "timeoutSeconds": 120
+  },
+  "routes": ["/", "/new", { "path": "/no-such-page/", "status": 404 }],
+  "widths": [320, 375, 390, 768, 1440],
+  "waivers": []
+}
