@@ -125,6 +125,13 @@ class DepositInput(ContractModel):
         return Decimal(str(value))
 
 
+class SignatureInput(ContractModel):
+    """One place to sign at the end of the document: who signs (``label``) and, if known, the printed name."""
+
+    label: str = Field(min_length=1, max_length=60)
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+
+
 # draft: no number is taken and every page is marked as a draft; issued: the
 # normal document; void: a cancelled copy of an issued document.
 DocumentStatus = Literal["draft", "issued", "void"]
@@ -162,6 +169,8 @@ class DocumentRequest(ContractModel):
     # Taken off the item total before VAT (all items must share one tax rate).
     discount: DiscountInput | None = None
     deposit: DepositInput | None = None
+    # Up to three places to sign at the end, side by side.
+    signatures: list[SignatureInput] = Field(default_factory=list, max_length=3)
 
     @field_validator("withholding_tax_rate", mode="before")
     @classmethod
@@ -178,6 +187,8 @@ class DocumentRequest(ContractModel):
                 del data[key]
         if data.get("customer_address") == []:
             del data["customer_address"]
+        if data.get("signatures") == []:
+            del data["signatures"]
         if data.get("status") == "issued":
             del data["status"]
         return data
@@ -224,6 +235,13 @@ class DocumentCreditNote(ContractModel):
     reason: str
 
 
+class DocumentSignature(ContractModel):
+    """A place to sign as printed: the signer's role and, if given, the name in brackets under the line."""
+
+    label: str
+    name: str | None = None
+
+
 class DocumentIR(ContractModel):
     schema_version: str = "document-ir.v1"
     document_id: str
@@ -246,6 +264,7 @@ class DocumentIR(ContractModel):
     debit_note: DocumentCreditNote | None = None
     # Labels for derived_totals keys that differ from the standard ones (e.g. "ส่วนลด 10%").
     total_labels: dict[str, str] = Field(default_factory=dict)
+    signatures: list[DocumentSignature] = Field(default_factory=list)
 
     @model_serializer(mode="wrap")
     def _omit_unset_parties(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -258,6 +277,8 @@ class DocumentIR(ContractModel):
             del data["customer_lines"]
         if data.get("total_labels") == {}:
             del data["total_labels"]
+        if data.get("signatures") == []:
+            del data["signatures"]
         if data.get("status") == "issued":
             del data["status"]
         return data

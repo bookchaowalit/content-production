@@ -238,6 +238,31 @@ fields) in place of `credit_note`; the line items are what is added.
   value plus the debit notes issued here. A voided original takes no debit
   note (`original_voided`); a voided debit note no longer counts.
 
+## Signature block
+
+`signatures` (up to three, on any template) adds places to sign at the end of
+the document, side by side:
+
+```json
+"signatures": [{"label": "ผู้รับเงิน", "name": "นายสมชาย ใจดี"}, {"label": "ผู้มีอำนาจลงนาม"}]
+```
+
+Each place has room to sign above a line, then the name in brackets (dots when
+there is no `name`), the `label` (who signs, up to 60 characters) and a date to
+fill in (`วันที่ ......../......../........`, `Date …` outside `th*`). The block
+is never split across pages.
+
+- DOCX: a table without borders, one column per signer; the line is a bottom
+  border on an empty paragraph. The Word guide adds the same steps under
+  `ช่องลงนาม` and points to Insert ▸ Text ▸ Signature Line for a Word digital
+  signature.
+- PDF: an empty signature field (`/FT /Sig`, `signature_1` …) sits over each
+  line, so Acrobat, Foxit and other readers can sign it with a certificate or
+  Fill & Sign. The engine does not sign anything itself.
+- QA looks for each name and label in both files and counts the signature
+  fields in the PDF (`signature_field_missing`). Requests and IRs without
+  `signatures` dump, hash and render exactly as before.
+
 ## Issuer letterhead
 
 - `issuer` (optional) on `invoice@1` and `quotation@1` prints a letterhead above

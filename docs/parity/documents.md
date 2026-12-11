@@ -45,7 +45,7 @@ Before this pass (service `docs/PARITY.md`, Word + invoicing software only):
 | Tagged PDF | Word "Document structure tags", Acrobat Autotag | missing | P2 | ReportLab output is untagged | LOGIC |
 | PDF/A archival PDF | Word "PDF/A compliant", Acrobat Save as PDF/A | missing | P2 | needs output intent + XMP and a validator (veraPDF) in the loop | LOGIC |
 | Batch / mail merge from data | Word Mailings, Docs add-ons, Acrobat Action Wizard | partial | P2 | one job per request over CLI/HTTP with idempotent replay, plus `scripts/benchmark` over a fixture list; no CSV merge command | LOGIC |
-| Digital signature or signature placeholder | Insert ▸ Signature Line, Acrobat Certificates / Fill & Sign | missing | P2 | no signature line, no PAdES signing | LOGIC |
+| Digital signature or signature placeholder | Insert ▸ Signature Line, Acrobat Certificates / Fill & Sign | partial (new) | P2 | `signatures` (up to 3): a line, name, role and date per signer in both files and an empty PDF signature field over each line, which readers can sign; no Word Signature Line object, the engine signs nothing (no PAdES) | LOGIC |
 | Fillable form fields | content controls, Acrobat Prepare Form | missing | P3 | output documents are final, not forms | LOGIC |
 | Scan / OCR import → field proposals | Acrobat Scan & OCR, Docs "Open with Google Docs" OCR | partial | P2 | PDF text, DOCX and images with page evidence; OCR runs only where Poppler + Tesseract (`tha`) are installed, otherwise `ocr_unavailable` → `needs_input`; proposals only, never renders | LOGIC |
 | Track changes, comments | Review ▸ Track Changes, Docs suggesting mode | — | — | not an editor; every job is a new immutable version in `history.jsonl` | — |
@@ -128,6 +128,10 @@ Spec: [2026-11-12-documents-parity.md](../superpowers/specs/2026-11-12-documents
     VAT and withholding are worked out on what is left; QA checks
     `net_before_tax` and the grand total from it. Tests:
     `tests/test_discount_deposit.py`.
+13. **Signature block** (`signatures`, up to three): a line to sign, name,
+    role and date per signer at the end of the DOCX and PDF, and an empty PDF
+    signature field (`/FT /Sig`) over each line; QA counts the fields. Tests:
+    `tests/test_signatures.py`.
 
 ## Roadmap (prioritised)
 
@@ -137,7 +141,7 @@ Spec: [2026-11-12-documents-parity.md](../superpowers/specs/2026-11-12-documents
    debit notes (§86/9) are built.
 2. P2 — Discounts by line and on documents with mixed tax rates (now one rate per document), and rounding adjustments.
 3. P2 — Accessibility: image alt text, `w:lang` = th-TH, tagged PDF; then PDF/A with veraPDF.
-4. P2 — Signature line placeholder in the DOCX and a signature field in the PDF.
+4. P2 — Signing: a Word Signature Line object in the DOCX and PAdES signing of the PDF with the issuer's certificate (the signature block and empty PDF fields are done).
 5. P2 — CSV batch command (mail merge) over the existing idempotent job API.
 6. P2 — OCR runtime (Poppler + Tesseract `tha`) in the deployment image to close V1C.
 7. P2 — Pin the Title/Heading look in the DOCX and the guide; dictionary Thai word breaking in the PDF.

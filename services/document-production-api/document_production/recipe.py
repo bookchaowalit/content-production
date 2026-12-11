@@ -14,6 +14,7 @@ from document_ir import (
     DocumentRequest,
     DocumentRow,
     DocumentSection,
+    DocumentSignature,
     DocumentTable,
     ValidationIssue,
     validate_request,
@@ -241,4 +242,5 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         credit_note=credit_note,
         debit_note=debit_note,
         total_labels=total_labels,
+        signatures=[DocumentSignature(label=signature.label, name=signature.name) for signature in parsed.signatures],
     )
