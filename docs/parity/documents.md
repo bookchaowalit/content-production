@@ -31,7 +31,7 @@ Before this pass (service `docs/PARITY.md`, Word + invoicing software only):
 | Line totals and VAT 7 % per line, Decimal half-up | table formulas `=SUM(ABOVE)` | have | — | `decimal-half-up-v1`; QA re-adds the table and checks grand = subtotal + VAT | LOGIC |
 | Withholding tax (ภาษีหัก ณ ที่จ่าย) and net payable | Thai accounting tools (Word/Docs: by hand) | **have (new)** | — | `withholding_tax_rate` 0 < r ≤ 15 on the amount before VAT; `withholding_tax`, `net_payable`; QA checks `net_payable` | LOGIC |
 | Amount in Thai words (…บาทถ้วน) | Excel `BAHTTEXT`; Word and Docs have no built-in | **have (new)** | — | `thai_text.baht_text` for THB + `th*` documents, in DOCX, PDF, QA and the Word guide | LOGIC |
-| Discounts, deposits, rounding adjustments | invoicing tools | missing | P2 | | LOGIC |
+| Discounts, deposits, rounding adjustments | invoicing tools | have (new), rounding adjustments missing | P2 | `discount` {amount or percent} on invoices and quotations, `deposit` {amount, reference} on invoices, both before VAT at one tax rate; VAT and withholding on what is left; QA checks `net_before_tax` | LOGIC |
 | Running document number, status draft/issued/void | invoicing tools | have (new) | P2 | `numbering` {series, reset yearly/never}: the job runner assigns `INV-2569-0001` from a counter in `jobs.sqlite3`, bound to the idempotency key, failed jobs give the last number back. `status` draft (no number taken, marked ร่าง/DRAFT) or void (`void_reason`; only a number issued in the same output root, never issued again) | LOGIC |
 | Credit note (ใบลดหนี้, §86/10) | Thai accounting tools (Word/Docs: by hand) | have (new) | P2 | `credit-note@1`: original invoice number, date and value, correct value, difference, VAT on the difference, reason; credits per invoice may not exceed its value; a voided invoice takes none | LOGIC |
 | Debit note (ใบเพิ่มหนี้, §86/9) | Thai accounting tools (Word/Docs: by hand) | have (new) | P2 | `debit-note@1`: the same items as the credit note with the correct value going up; debit notes raise what later credit notes may take off; a voided invoice takes none | LOGIC |
@@ -123,6 +123,11 @@ Spec: [2026-11-12-documents-parity.md](../superpowers/specs/2026-11-12-documents
     credit note, the correct value going up; debit notes count down in the
     same running total, so later credit notes may take off the original value
     plus them. Tests: `tests/test_debit_note.py`.
+12. **Discount and deposit** (`discount` {amount or percent}, `deposit`
+    {amount, reference}): taken off the item total before VAT at one tax rate;
+    VAT and withholding are worked out on what is left; QA checks
+    `net_before_tax` and the grand total from it. Tests:
+    `tests/test_discount_deposit.py`.
 
 ## Roadmap (prioritised)
 
@@ -130,7 +135,7 @@ Spec: [2026-11-12-documents-parity.md](../superpowers/specs/2026-11-12-documents
    draft/issued/void status are done; check it item by item against the Revenue
    Department's list before the engine claims it. Credit notes (§86/10) and
    debit notes (§86/9) are built.
-2. P2 — Discounts and deposits in the recipe (QA arithmetic extended the same way as withholding).
+2. P2 — Discounts by line and on documents with mixed tax rates (now one rate per document), and rounding adjustments.
 3. P2 — Accessibility: image alt text, `w:lang` = th-TH, tagged PDF; then PDF/A with veraPDF.
 4. P2 — Signature line placeholder in the DOCX and a signature field in the PDF.
 5. P2 — CSV batch command (mail merge) over the existing idempotent job API.

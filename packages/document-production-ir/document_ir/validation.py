@@ -71,6 +71,31 @@ def _note_issues(parsed: DocumentRequest) -> list[ValidationIssue]:
     return issues
 
 
+def _deduction_issues(parsed: DocumentRequest) -> list[ValidationIssue]:
+    """Discount (invoice, quotation) and deposit (invoice) come off the item total before VAT, at one tax rate."""
+
+    issues: list[ValidationIssue] = []
+    discount, deposit = parsed.discount, parsed.deposit
+    if discount is not None:
+        if parsed.template_id not in ("invoice", "quotation"):
+            issues.append(_issue("discount_not_allowed", "discount", "a discount is only for invoices and quotations"))
+        if (discount.amount is None) == (discount.percent is None):
+            issues.append(_issue("discount_amount_or_percent", "discount", "set discount.amount or discount.percent, not both"))
+        elif discount.amount is not None and discount.amount <= 0:
+            issues.append(_issue("discount_out_of_range", "discount.amount", "discount.amount must be above 0"))
+        elif discount.percent is not None and not Decimal(0) < discount.percent <= Decimal(100):
+            issues.append(_issue("discount_out_of_range", "discount.percent", "discount.percent must be above 0 and at most 100"))
+    if deposit is not None:
+        if parsed.template_id != "invoice":
+            issues.append(_issue("deposit_not_allowed", "deposit", "a deposit is only taken off an invoice"))
+        if deposit.amount <= 0:
+            issues.append(_issue("deposit_out_of_range", "deposit.amount", "deposit.amount must be above 0"))
+    if (discount is not None or deposit is not None) and len({item.tax_rate for item in parsed.line_items}) > 1:
+        issues.append(_issue("deductions_need_one_tax_rate", "line_items",
+                             "a discount or deposit needs every line item at the same tax rate"))
+    return issues
+
+
 def validate_request(request: Mapping[str, Any] | DocumentRequest) -> list[ValidationIssue]:
     """Return stable, actionable issues without mutating the supplied value."""
 
@@ -105,6 +130,7 @@ def validate_request(request: Mapping[str, Any] | DocumentRequest) -> list[Valid
     if not parsed.title:
         issues.append(_issue("title_required", "title", "title is required"))
     issues.extend(_note_issues(parsed))
+    issues.extend(_deduction_issues(parsed))
     if not parsed.customer_name:
         issues.append(_issue("customer_name_required", "customer_name", "customer_name is required"))
     if parsed.currency not in SUPPORTED_CURRENCIES:

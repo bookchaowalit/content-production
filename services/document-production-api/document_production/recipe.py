@@ -92,6 +92,29 @@ def _issuer(parsed: DocumentRequest, thai: bool, image_root: str | Path | None, 
     return DocumentIssuer(name=issuer.name, lines=lines, logo=logo)
 
 
+def _deductions(parsed: DocumentRequest, subtotal: Decimal, thai: bool) -> tuple[dict[str, Decimal], dict[str, str]]:
+    """``{"discount": …, "deposit": …}`` taken off before VAT, and the labels that say more than the standard ones."""
+
+    amounts: dict[str, Decimal] = {}
+    labels: dict[str, str] = {}
+    if parsed.discount is not None or parsed.deposit is not None:
+        # The item total is no longer the amount before VAT, so it gets a plainer name.
+        labels["subtotal"] = "รวมเงิน" if thai else "Item total"
+    discount = parsed.discount
+    if discount is not None:
+        if discount.percent is not None:
+            amounts["discount"] = _money(subtotal * discount.percent / Decimal(100))
+            labels["discount"] = f"ส่วนลด {discount.percent:g}%" if thai else f"Discount {discount.percent:g}%"
+        elif discount.amount is not None:
+            amounts["discount"] = _money(discount.amount)
+    deposit = parsed.deposit
+    if deposit is not None:
+        amounts["deposit"] = _money(deposit.amount)
+        if deposit.reference:
+            labels["deposit"] = f"หักเงินมัดจำ ({deposit.reference})" if thai else f"Less deposit ({deposit.reference})"
+    return amounts, labels
+
+
 def credited_amount(request: DocumentRequest) -> Decimal:
     """What a credit note takes off (or a debit note adds): its line items before VAT, rounded line by line as on the document."""
 
@@ -133,20 +156,29 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
 
     subtotal = _money(subtotal)
     tax_total = _money(tax_total)
-    grand_total = _money(subtotal + tax_total)
-    # th-* locales get Thai section and column labels; other locales keep English.
     thai = parsed.locale.lower().startswith("th")
+    deductions, total_labels = _deductions(parsed, subtotal, thai)
+    # VAT and withholding are taken from what is left after the discount and deposit.
+    base = subtotal - sum(deductions.values(), Decimal(0))
+    if deductions:
+        if base < 0:
+            raise RequestValidationError([ValidationIssue(code="deductions_exceed_subtotal", path="discount",
+                                                          message="the discount and deposit add up to more than the item total")])
+        # One tax rate on every item (checked by validate_request).
+        tax_total = _money(base * parsed.line_items[0].tax_rate / Decimal(100))
+    grand_total = _money(base + tax_total)
+    # th-* locales get Thai section and column labels; other locales keep English.
     heading, headers = _ITEM_LABELS.get(f"{parsed.template_id}-{'th' if thai else 'default'}", _ITEM_LABELS["default"])
     sections = [DocumentSection(heading=heading, tables=[DocumentTable(headers=list(headers), rows=rows)])]
     # Notes get their own section after the items, so the renderers place them
     # below the totals block (which follows the last section with a table).
     if parsed.notes:
         sections.append(DocumentSection(heading=_NOTES_HEADINGS["th" if thai else "default"], paragraphs=[parsed.notes]))
-    derived_totals = {
-        "subtotal": _money_text(subtotal),
-        "tax_total": _money_text(tax_total),
-        "grand_total": _money_text(grand_total),
-    }
+    derived_totals = {"subtotal": _money_text(subtotal)}
+    if deductions:
+        derived_totals.update({name: _money_text(value) for name, value in deductions.items()})
+        derived_totals["net_before_tax"] = _money_text(base)
+    derived_totals.update({"tax_total": _money_text(tax_total), "grand_total": _money_text(grand_total)})
     assumptions = {
         "calculation": "decimal-half-up-v1",
         "model_calls": "0",
@@ -154,7 +186,7 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
     }
     if parsed.withholding_tax_rate is not None:
         # Thai withholding tax is taken from the amount before VAT.
-        withholding = _money(subtotal * parsed.withholding_tax_rate / Decimal(100))
+        withholding = _money(base * parsed.withholding_tax_rate / Decimal(100))
         derived_totals["withholding_tax"] = _money_text(withholding)
         derived_totals["net_payable"] = _money_text(grand_total - withholding)
         assumptions["withholding_tax_rate"] = f"{parsed.withholding_tax_rate:g}"
@@ -208,4 +240,5 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         void_reason=parsed.void_reason,
         credit_note=credit_note,
         debit_note=debit_note,
+        total_labels=total_labels,
     )
