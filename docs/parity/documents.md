@@ -32,8 +32,8 @@ Before this pass (service `docs/PARITY.md`, Word + invoicing software only):
 | Withholding tax (ภาษีหัก ณ ที่จ่าย) and net payable | Thai accounting tools (Word/Docs: by hand) | **have (new)** | — | `withholding_tax_rate` 0 < r ≤ 15 on the amount before VAT; `withholding_tax`, `net_payable`; QA checks `net_payable` | LOGIC |
 | Amount in Thai words (…บาทถ้วน) | Excel `BAHTTEXT`; Word and Docs have no built-in | **have (new)** | — | `thai_text.baht_text` for THB + `th*` documents, in DOCX, PDF, QA and the Word guide | LOGIC |
 | Discounts, deposits, rounding adjustments | invoicing tools | missing | P2 | | LOGIC |
-| Running document number, status draft/issued/void | invoicing tools | partial (new) | P2 | `numbering` {series, reset yearly/never}: the job runner assigns `INV-2569-0001` from a counter in `jobs.sqlite3`, bound to the idempotency key, failed jobs give the last number back; status draft/issued/void is still missing | LOGIC |
-| Watermark (DRAFT / COPY) | Design ▸ Watermark, Acrobat Edit PDF ▸ Watermark | missing | P2 | | LOGIC |
+| Running document number, status draft/issued/void | invoicing tools | have (new) | P2 | `numbering` {series, reset yearly/never}: the job runner assigns `INV-2569-0001` from a counter in `jobs.sqlite3`, bound to the idempotency key, failed jobs give the last number back. `status` draft (no number taken, marked ร่าง/DRAFT) or void (`void_reason`; only a number issued in the same output root, never issued again) | LOGIC |
+| Watermark (DRAFT / COPY) | Design ▸ Watermark, Acrobat Edit PDF ▸ Watermark | partial (new) | P2 | Drafts and void documents only: a faint diagonal ร่าง/ยกเลิก (DRAFT/VOID) on every PDF page, and the same word large in the DOCX page header; no COPY mark or own text | LOGIC |
 | Thai fonts embedded in the PDF | Word/Docs embed on export | have | — | one TTF covering Latin, digits and every Thai code point with real glyphs; a configured incomplete font fails loudly | LOGIC |
 | Thai line breaking in the DOCX | Word, Writer and Docs break Thai by dictionary | have | — | the DOCX carries plain text; the program that opens it breaks lines | LOGIC |
 | Thai cluster-safe line breaking in the PDF | done by the program on export | **have (new)** | — | `thai_text.wrap_lines`: never splits a cluster (no leading vowel at a line end, no tone mark/following vowel at a line start), fits the real font width | LOGIC |
@@ -106,12 +106,19 @@ Spec: [2026-11-12-documents-parity.md](../superpowers/specs/2026-11-12-documents
    counter in the job store, same number on retry and replay, failed jobs give the
    last number back, concurrent jobs never share a number. Tests:
    `tests/test_numbering.py`.
+9. **Document status** (`status` draft/issued/void and `void_reason` on
+   `document-request.v1`, optional; issued requests and IRs dump and hash exactly
+   as before): a draft takes no number and is marked on every page; a void copy
+   needs a number issued in the same output root, records it as void in
+   `jobs.sqlite3`, and that number is never issued or voided again. Tests:
+   `tests/test_status.py`.
 
 ## Roadmap (prioritised)
 
-1. P2 — Draft/issued/void status (running numbers are done). Seller and buyer
-   tax IDs and addresses are done; a §86/4 full tax invoice still needs checking
-   item by item against the Revenue Department's list before the engine claims it.
+1. P2 — A §86/4 full tax invoice: seller and buyer details, running numbers and
+   draft/issued/void status are done; check it item by item against the Revenue
+   Department's list before the engine claims it. A credit note for a void invoice
+   is not built yet.
 2. P2 — Discounts and deposits in the recipe (QA arithmetic extended the same way as withholding).
 3. P2 — Accessibility: image alt text, `w:lang` = th-TH, tagged PDF; then PDF/A with veraPDF.
 4. P2 — Signature line placeholder in the DOCX and a signature field in the PDF.

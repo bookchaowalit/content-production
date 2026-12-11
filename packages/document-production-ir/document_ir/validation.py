@@ -52,8 +52,14 @@ def validate_request(request: Mapping[str, Any] | DocumentRequest) -> list[Valid
         issues.append(_issue("template_version_required", "template_version", "template_version is required"))
     if parsed.document_id is not None and parsed.numbering is not None:
         issues.append(_issue("document_id_and_numbering", "numbering", "set document_id or numbering, not both"))
-    elif not parsed.document_id and parsed.numbering is None:
+    elif parsed.status == "void" and not parsed.document_id:
+        issues.append(_issue("void_needs_document_id", "document_id", "a void request names the issued document_id it cancels"))
+    elif not parsed.document_id and parsed.numbering is None and parsed.status != "draft":
         issues.append(_issue("document_id_required", "document_id", "document_id is required (or set numbering to have one assigned)"))
+    if parsed.status == "void" and not parsed.void_reason:
+        issues.append(_issue("void_reason_required", "void_reason", "say why the document is cancelled"))
+    elif parsed.status != "void" and parsed.void_reason is not None:
+        issues.append(_issue("void_reason_without_void", "void_reason", "void_reason is only for status void"))
     if not parsed.title:
         issues.append(_issue("title_required", "title", "title is required"))
     if not parsed.customer_name:

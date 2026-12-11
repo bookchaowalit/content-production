@@ -162,6 +162,28 @@ otherwise):
   (`series`, `sequence`, `document_id`). `build_document_ir` alone cannot
   assign numbers (`document_number_not_assigned`).
 
+## Document status: draft, issued, void
+
+`status` (optional, default `issued`) on `invoice@1` and `quotation@1`:
+
+- `draft`: no number is taken, even with `numbering`; the number shows as `ร่าง`
+  (`DRAFT` outside `th*` locales) unless `document_id` is given. Every page is
+  marked: a faint diagonal `ร่าง`/`DRAFT` on the PDF, the same word large in the
+  DOCX page header, and `สถานะ: ร่าง ยังไม่ใช่ฉบับจริง` under the issue date.
+  Drafts are not recorded, so they cannot be voided.
+- `issued`: the normal document. Its number is recorded in `jobs.sqlite3`
+  (table `document_status`) when the job is accepted.
+- `void`: a cancelled copy. Needs `document_id` (not `numbering`) and
+  `void_reason` (up to 300 characters); the pages are marked `ยกเลิก`/`VOID` in
+  red with the reason under the issue date. Only a number issued in the same
+  output root can be voided (`document_not_issued`), and only once
+  (`document_already_void`); a voided number is never issued again
+  (`document_voided`) and the counter never hands it out again. A void job
+  that fails leaves the document issued.
+- Draft and void results carry `metadata.document_status`
+  (`status`, and `void_reason` for void). Issued requests and IRs dump and
+  hash exactly as before.
+
 ## Issuer letterhead
 
 - `issuer` (optional) on `invoice@1` and `quotation@1` prints a letterhead above

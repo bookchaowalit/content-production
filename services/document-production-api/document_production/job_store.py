@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 JobAction = Literal["run", "running", "replay"]
 JobState = Literal["pending", "running", "accepted", "failed"]
@@ -75,6 +75,15 @@ class JobStore:
                     created_at REAL NOT NULL,
                     PRIMARY KEY (scope, series, period, sequence),
                     UNIQUE (scope, key_hash)
+                );
+                CREATE TABLE IF NOT EXISTS document_status (
+                    scope TEXT NOT NULL,
+                    document_id TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('issued', 'void')),
+                    key_hash TEXT NOT NULL,
+                    void_reason TEXT,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (scope, document_id)
                 );
                 """
             )
@@ -284,6 +293,61 @@ class JobStore:
             raise
         finally:
             connection.close()
+
+    def status_problem(self, *, document_id: str, status: Literal["issued", "void"], key_hash: str) -> str | None:
+        """Why ``document_id`` cannot be issued or voided now, as an issue code, or ``None``.
+
+        A voided number is never issued again; only a document issued in this
+        output root can be voided, and only once.
+        """
+
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                "SELECT status, key_hash FROM document_status WHERE scope = ? AND document_id = ?",
+                (self.scope, document_id),
+            ).fetchone()
+        finally:
+            connection.close()
+        if status == "issued":
+            return "document_voided" if row is not None and row["status"] == "void" else None
+        if row is None:
+            return "document_not_issued"
+        if row["status"] == "void" and row["key_hash"] != key_hash:
+            return "document_already_void"
+        return None
+
+    def record_status(self, *, document_id: str, status: Literal["issued", "void"], key_hash: str, void_reason: str | None = None) -> None:
+        """Remember an accepted issued or void document; an issued job never turns a void number back."""
+
+        connection = self._connect()
+        try:
+            connection.execute(
+                """
+                INSERT INTO document_status (scope, document_id, status, key_hash, void_reason, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (scope, document_id) DO UPDATE
+                SET status = excluded.status, key_hash = excluded.key_hash,
+                    void_reason = excluded.void_reason, updated_at = excluded.updated_at
+                WHERE document_status.status != 'void'
+                """,
+                (self.scope, document_id, status, key_hash, void_reason, time.time()),
+            )
+        finally:
+            connection.close()
+
+    def document_status(self, document_id: str) -> dict[str, Any] | None:
+        """``{"status", "void_reason"}`` of a document issued or voided in this output root."""
+
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                "SELECT status, void_reason FROM document_status WHERE scope = ? AND document_id = ?",
+                (self.scope, document_id),
+            ).fetchone()
+        finally:
+            connection.close()
+        return None if row is None else {"status": row["status"], "void_reason": row["void_reason"]}
 
     def finish(self, job_id: str, *, state: Literal["accepted", "failed"], manifest_path: str | None) -> None:
         now = time.time()
