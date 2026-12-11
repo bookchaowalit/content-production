@@ -137,6 +137,31 @@ is generated from `examples/invoice-wht-th.json` and checked by
 `tests/test_reverse_guide.py` (rewrite with `REVERSE_GUIDES_UPDATE=1`); the flow
 (LOGIC / AI-ASSIST / HUMAN-GATE parts) is `document_production/flow.py`.
 
+## Running document numbers
+
+Leave `document_id` out and set `numbering` to have the job runner assign the
+next number in a series (exactly one of the two; `document_id_and_numbering`
+otherwise):
+
+```json
+"numbering": {"series": "INV", "reset": "yearly"}
+```
+
+- `yearly` (default): `INV-2569-0001`, counted per issue-date year, Buddhist
+  year for `th*` locales and Gregorian otherwise. `never`: `INV-0001`.
+- The counter lives in `jobs.sqlite3` under the output root, one sequence per
+  series and year, so every caller must use the same output root. Numbers are
+  handed out inside a database transaction, so jobs running at the same time
+  never get the same number.
+- A number is bound to the idempotency key: a retry or replay of the same job
+  gets the same number. A failed job gives its number back when no later number
+  in the series has been handed out; otherwise the number stays with its key
+  for the retry.
+- The assigned number is in the IR (`document_id`, so in the header and
+  footer) and in the result and manifest `metadata.numbering`
+  (`series`, `sequence`, `document_id`). `build_document_ir` alone cannot
+  assign numbers (`document_number_not_assigned`).
+
 ## Issuer letterhead
 
 - `issuer` (optional) on `invoice@1` and `quotation@1` prints a letterhead above
