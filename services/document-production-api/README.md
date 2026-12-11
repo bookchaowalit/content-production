@@ -266,6 +266,38 @@ is never split across pages.
   DOCX and the signature fields in the PDF (`signature_field_missing`). Requests and IRs without
   `signatures` dump, hash and render exactly as before.
 
+### Digital signature on the PDF (PAdES)
+
+Mark one signer with `"digital": true` and the engine signs that signer's PDF
+field with the issuer's certificate:
+
+```json
+"signatures": [{"label": "ผู้รับเงิน"}, {"label": "ผู้มีอำนาจลงนาม", "name": "นางสาวสมศรี มีสุข", "digital": true}]
+```
+
+- The signature is PAdES (`/ETSI.CAdES.detached`, SHA-256) and covers the
+  whole file. It shows `ลงนามดิจิทัลโดย <name on the certificate>` and the time
+  (`Digitally signed by …` outside `th*`) inside the field. The other fields
+  stay empty, so the customer can still sign theirs.
+- The certificate never comes from a request. Set it on the server:
+  - `DOCUMENT_PRODUCTION_SIGNING_P12`: path to the `.p12`/`.pfx` file with the
+    key and certificate;
+  - `DOCUMENT_PRODUCTION_SIGNING_PASSWORD_FILE`: path to a file holding its
+    passphrase (keep it readable by the service only);
+  - `DOCUMENT_PRODUCTION_SIGNING_CHAIN` (optional): a PEM file with the
+    intermediate certificates;
+  - `DOCUMENT_PRODUCTION_SIGNING_TSA_URL` (optional): an RFC 3161 time-stamp
+    server. With it the signature is PAdES B-T, without it B-B.
+- When signing is asked for but the certificate is missing or will not open,
+  the render fails with `PDF signing failed: …`. The message never contains
+  the passphrase.
+- QA checks that the field is signed, that the signature matches the bytes
+  and that it covers the whole file (`pdf_signature_invalid`). Whether a reader
+  trusts the certificate depends on who issued it (for example a Thai CA on
+  Adobe's trust list). A self-signed certificate shows as "validity unknown".
+- Only one signer can be signed by the engine. The DOCX is not signed: sign it
+  in Word with the signature line.
+
 ## Issuer letterhead
 
 - `issuer` (optional) on `invoice@1` and `quotation@1` prints a letterhead above

@@ -14,6 +14,7 @@ from document_ir import ArtifactRef, DocumentIR
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError, PdfStreamError
 
+from .pdf_signing import check_signature
 from .renderers import _header_lines, signature_texts, totals_lines
 
 
@@ -127,6 +128,11 @@ def qa_document(ir: DocumentIR, artifacts: list[ArtifactRef], output_dir: str | 
                     signable = [name for name, field in fields.items() if field.get("/FT") == "/Sig"]
                     if len(signable) != len(ir.signatures):
                         issues.append(_issue("signature_field_missing", f"{artifact.filename}: {len(signable)} of {len(ir.signatures)}"))
+                    for number, signature in enumerate(ir.signatures, start=1):
+                        if signature.digital:
+                            problem = check_signature(path, f"signature_{number}")
+                            if problem:
+                                issues.append(_issue("pdf_signature_invalid", f"{artifact.filename}: signature_{number} {problem}"))
         except (OSError, ValueError, TypeError, PdfReadError, PdfStreamError):
             issues.append(_issue("document_text_unreadable", artifact.filename))
 

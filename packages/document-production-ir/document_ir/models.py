@@ -130,6 +130,16 @@ class SignatureInput(ContractModel):
 
     label: str = Field(min_length=1, max_length=60)
     name: str | None = Field(default=None, min_length=1, max_length=100)
+    # The engine signs this signer's PDF field with the issuer's certificate (PAdES); one signer at most.
+    digital: bool = False
+
+    @model_serializer(mode="wrap")
+    def _omit_not_digital(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # Signers that are not signed by the engine dump as they did before ``digital`` existed.
+        data: dict[str, Any] = handler(self)
+        if data.get("digital") is False:
+            del data["digital"]
+        return data
 
 
 # draft: no number is taken and every page is marked as a draft; issued: the
@@ -171,6 +181,13 @@ class DocumentRequest(ContractModel):
     deposit: DepositInput | None = None
     # Up to three places to sign at the end, side by side.
     signatures: list[SignatureInput] = Field(default_factory=list, max_length=3)
+
+    @field_validator("signatures")
+    @classmethod
+    def one_digital_signer(cls, value: list[SignatureInput]) -> list[SignatureInput]:
+        if sum(signature.digital for signature in value) > 1:
+            raise ValueError("only one signer can be signed digitally (the issuer's certificate)")
+        return value
 
     @field_validator("withholding_tax_rate", mode="before")
     @classmethod
@@ -240,6 +257,14 @@ class DocumentSignature(ContractModel):
 
     label: str
     name: str | None = None
+    digital: bool = False
+
+    @model_serializer(mode="wrap")
+    def _omit_not_digital(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("digital") is False:
+            del data["digital"]
+        return data
 
 
 class DocumentIR(ContractModel):

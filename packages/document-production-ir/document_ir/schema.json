@@ -71,7 +71,8 @@
         "required": ["label"],
         "properties": {
           "label": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Who signs, e.g. ผู้มีอำนาจลงนาม."},
-          "name": {"type": ["string", "null"], "minLength": 1, "maxLength": 100, "description": "Printed name in brackets under the line."}
+          "name": {"type": ["string", "null"], "minLength": 1, "maxLength": 100, "description": "Printed name in brackets under the line."},
+          "digital": {"type": "boolean", "default": false, "description": "Sign this PDF field with the issuer's certificate (PAdES). One signer at most; the certificate is set on the server."}
         }
       }
     },

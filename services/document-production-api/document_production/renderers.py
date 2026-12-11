@@ -46,6 +46,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from .pdf_signing import SigningError, sign_pdf
 from .thai_text import baht_text, has_thai, wrap_lines
 
 SUPPORTED_TEMPLATES = frozenset({"invoice@1", "quotation@1", "credit-note@1", "debit-note@1", "proposal@1", "transcript@1", "report@1", "spec-sheet@1"})
@@ -1069,9 +1070,20 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
             canvas.restoreState()
 
         document.build(story, onFirstPage=footer, onLaterPages=footer)
+        signed = temporary.with_name(temporary.name + ".signed")
+        for number, signature in enumerate(ir.signatures, start=1):
+            if signature.digital:
+                font_path = _registered_font_path.get("path") if font_name == PDF_FONT_NAME else None
+                sign_pdf(temporary, signed, f"signature_{number}", reason=signature.label, thai=is_thai_locale(ir.locale), font_path=font_path)
+                os.replace(signed, temporary)
         os.replace(temporary, final)
+    except SigningError as exc:
+        temporary.unlink(missing_ok=True)
+        temporary.with_name(temporary.name + ".signed").unlink(missing_ok=True)
+        raise RenderError(f"PDF signing failed: {exc}") from exc
     except Exception as exc:
         temporary.unlink(missing_ok=True)
+        temporary.with_name(temporary.name + ".signed").unlink(missing_ok=True)
         raise RenderError(f"PDF render failed: {exc}") from exc
     page_count = len(PdfReader(str(final)).pages)
     return _artifact(final, "document.pdf", "application/pdf", page_count=page_count)

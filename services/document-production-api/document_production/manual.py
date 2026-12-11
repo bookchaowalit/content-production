@@ -235,6 +235,15 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
         )
     guide.step("บันทึกเป็น Word", tool="File ▸ Save As", value="document.docx", section="บันทึกและส่งออก")
     guide.step("ส่งออก PDF", tool="File ▸ Export ▸ Create PDF/XPS", value="document.pdf", section="บันทึกและส่งออก")
+    for number, signature in enumerate(ir.signatures, start=1):
+        if signature.digital:
+            guide.step(
+                "เปิด PDF ใน Acrobat แล้วเซ็นดิจิทัลในช่องของผู้ลงนามด้วยใบรับรองของบริษัท แล้วบันทึก",
+                tool="Acrobat ▸ All tools ▸ Use a certificate ▸ Digitally sign",
+                target=signature.label,
+                value=f"ช่อง signature_{number}",
+                section="บันทึกและส่งออก",
+            )
     guide.checks = [
         f"มี {len(ir.sections)} หัวข้อระดับ Heading 1" + (f" + {totals_heading(ir)}" if ir.derived_totals else ""),
         "ตัวเลขทุกตัวตรงกับ `document.docx` ที่เครื่องมือสร้าง (เปิดคู่กันแล้วเทียบ)",
