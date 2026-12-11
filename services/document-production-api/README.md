@@ -265,6 +265,29 @@ fields) in place of `credit_note`; the line items are what is added.
   `quotation@1` adds `withholding_tax` (on the amount before VAT) and
   `net_payable` (= `grand_total − withholding_tax`) to the totals; QA checks the
   subtraction. Requests without it hash and render exactly as before.
+- `discount` (invoice and quotation) and `deposit` (invoice) come off the item
+  total before VAT:
+
+  ```json
+  "discount": {"percent": "10"},
+  "deposit": {"amount": "5000", "reference": "RC-2569-0003"}
+  ```
+
+  `discount` takes `amount` or `percent` (above 0, at most 100), not both;
+  `deposit` is a deposit already paid and invoiced, with an optional receipt or
+  tax invoice number. The totals then read `รวมเงิน`, `ส่วนลด 10%`,
+  `หักเงินมัดจำ (RC-2569-0003)`, `ยอดก่อนภาษีมูลค่าเพิ่ม`, then VAT,
+  `ยอดรวมทั้งสิ้น` and, with withholding, `หักภาษี ณ ที่จ่าย` and
+  `ยอดชำระสุทธิ` (English: `Item total`, `Discount 10%`, `Less deposit (…)`,
+  `Amount before VAT`). VAT is worked out once on the amount before VAT, and
+  withholding is taken from that amount too, so every line item must share one
+  tax rate (`deductions_need_one_tax_rate`). Other codes: `discount_amount_or_percent`,
+  `discount_out_of_range`, `deposit_out_of_range`, `discount_not_allowed`,
+  `deposit_not_allowed`, `deductions_exceed_subtotal`. QA checks
+  `net_before_tax = subtotal − discount − deposit` and
+  `grand_total = net_before_tax + tax_total` (`net_before_tax_mismatch`).
+  The IR keeps the special labels in `total_labels`; requests and IRs without a
+  discount or deposit dump, hash and total exactly as before.
 - THB documents in a `th*` locale get `จำนวนเงินตัวอักษร: (…บาทถ้วน)` after
   the totals in both files (`thai_text.baht_text`, read like Excel `BAHTTEXT`).
 - The totals block comes right after the priced table, under `สรุปยอดเงิน`

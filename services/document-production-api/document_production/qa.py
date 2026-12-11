@@ -113,7 +113,17 @@ def qa_document(ir: DocumentIR, artifacts: list[ArtifactRef], output_dir: str | 
                 if row_total != subtotal:
                     issues.append(_issue("subtotal_mismatch", "derived_totals.subtotal"))
                 grand_total = Decimal(ir.derived_totals["grand_total"])
-                if grand_total != subtotal + Decimal(ir.derived_totals["tax_total"]):
+                # With a discount or deposit, VAT is on what is left after them.
+                base = subtotal
+                deducted = [name for name in ("discount", "deposit") if name in ir.derived_totals]
+                if deducted or "net_before_tax" in ir.derived_totals:
+                    if "net_before_tax" not in ir.derived_totals:
+                        issues.append(_issue("totals_missing", "derived_totals.net_before_tax"))
+                    else:
+                        base = Decimal(ir.derived_totals["net_before_tax"])
+                        if base != subtotal - sum((Decimal(ir.derived_totals[name]) for name in deducted), Decimal(0)):
+                            issues.append(_issue("net_before_tax_mismatch", "derived_totals.net_before_tax"))
+                if grand_total != base + Decimal(ir.derived_totals["tax_total"]):
                     issues.append(_issue("grand_total_mismatch", "derived_totals.grand_total"))
                 if "original_amount" in ir.derived_totals or "corrected_amount" in ir.derived_totals:
                     if not {"original_amount", "corrected_amount"}.issubset(ir.derived_totals):

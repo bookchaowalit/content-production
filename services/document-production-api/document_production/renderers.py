@@ -72,6 +72,9 @@ ENGLISH_MONTHS = (
 TOTAL_LABELS = {
     "th": {
         "subtotal": "ยอดรวมก่อนภาษี",
+        "discount": "ส่วนลด",
+        "deposit": "หักเงินมัดจำ",
+        "net_before_tax": "ยอดก่อนภาษีมูลค่าเพิ่ม",
         "tax_total": "ภาษีมูลค่าเพิ่ม",
         "grand_total": "ยอดรวมทั้งสิ้น",
         "withholding_tax": "หักภาษี ณ ที่จ่าย",
@@ -79,6 +82,9 @@ TOTAL_LABELS = {
     },
     "en": {
         "subtotal": "Subtotal",
+        "discount": "Discount",
+        "deposit": "Less deposit",
+        "net_before_tax": "Amount before VAT",
         "tax_total": "Tax",
         "grand_total": "Total",
         "withholding_tax": "Withholding tax",
@@ -238,6 +244,7 @@ def totals_lines(ir: DocumentIR) -> list[str]:
         labels = {**labels, **CREDIT_NOTE_LABELS["th" if thai else "en"]}
     elif ir.debit_note is not None:
         labels = {**labels, **DEBIT_NOTE_LABELS["th" if thai else "en"]}
+    labels = {**labels, **ir.total_labels}
     currency = "บาท" if thai and ir.currency == "THB" else ir.currency
     lines = [f"{labels.get(name, name)}: {display_money(value)} {currency}" for name, value in ir.derived_totals.items()]
     words = amount_in_words_line(ir)

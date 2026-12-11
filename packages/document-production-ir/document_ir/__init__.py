@@ -3,6 +3,8 @@
 from .models import (
     ArtifactRef,
     CreditNoteInput,
+    DepositInput,
+    DiscountInput,
     DocumentCreditNote,
     DocumentImage,
     DocumentIR,
@@ -31,6 +33,8 @@ from .validation import thai_tax_id_valid, validate_request
 __all__ = [
     "ArtifactRef",
     "CreditNoteInput",
+    "DepositInput",
+    "DiscountInput",
     "DocumentCreditNote",
     "DocumentIR",
     "DocumentImage",

@@ -101,6 +101,30 @@ class CreditNoteInput(ContractModel):
         return Decimal(str(value))
 
 
+class DiscountInput(ContractModel):
+    """A discount on the whole document, before VAT: a fixed ``amount`` or a ``percent`` of the item total (one of the two)."""
+
+    amount: DecimalInput | None = None
+    percent: DecimalInput | None = None
+
+    @field_validator("amount", "percent", mode="before")
+    @classmethod
+    def parse_value(cls, value: Any) -> Decimal | None:
+        return None if value is None else Decimal(str(value))
+
+
+class DepositInput(ContractModel):
+    """A deposit already paid (and invoiced) taken off before VAT; ``reference`` is its receipt or tax invoice number."""
+
+    amount: DecimalInput
+    reference: str | None = Field(default=None, min_length=1, max_length=40)
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def parse_amount(cls, value: Any) -> Decimal:
+        return Decimal(str(value))
+
+
 # draft: no number is taken and every page is marked as a draft; issued: the
 # normal document; void: a cancelled copy of an issued document.
 DocumentStatus = Literal["draft", "issued", "void"]
@@ -135,6 +159,9 @@ class DocumentRequest(ContractModel):
     credit_note: CreditNoteInput | None = None
     # Required for debit-note@1 only; the same fields.
     debit_note: CreditNoteInput | None = None
+    # Taken off the item total before VAT (all items must share one tax rate).
+    discount: DiscountInput | None = None
+    deposit: DepositInput | None = None
 
     @field_validator("withholding_tax_rate", mode="before")
     @classmethod
@@ -146,7 +173,7 @@ class DocumentRequest(ContractModel):
         # Fields added after v1 shipped are left out when unset, so a request
         # dumps (and hashes for idempotency) exactly as it did before them.
         data: dict[str, Any] = handler(self)
-        for key in ("document_id", "numbering", "void_reason", "withholding_tax_rate", "issuer", "customer_tax_id", "customer_branch", "credit_note", "debit_note"):
+        for key in ("document_id", "numbering", "void_reason", "withholding_tax_rate", "issuer", "customer_tax_id", "customer_branch", "credit_note", "debit_note", "discount", "deposit"):
             if key in data and data[key] is None:
                 del data[key]
         if data.get("customer_address") == []:
@@ -217,6 +244,8 @@ class DocumentIR(ContractModel):
     void_reason: str | None = None
     credit_note: DocumentCreditNote | None = None
     debit_note: DocumentCreditNote | None = None
+    # Labels for derived_totals keys that differ from the standard ones (e.g. "ส่วนลด 10%").
+    total_labels: dict[str, str] = Field(default_factory=dict)
 
     @model_serializer(mode="wrap")
     def _omit_unset_parties(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -227,6 +256,8 @@ class DocumentIR(ContractModel):
                 del data[key]
         if data.get("customer_lines") == []:
             del data["customer_lines"]
+        if data.get("total_labels") == {}:
+            del data["total_labels"]
         if data.get("status") == "issued":
             del data["status"]
         return data
