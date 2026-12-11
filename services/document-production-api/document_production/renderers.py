@@ -21,15 +21,17 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Mm, Pt, RGBColor
 from pypdf import PdfReader
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_LEFT, TA_RIGHT
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.pdfdoc import PDFArray, PDFDictionary, PDFName, PDFString
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.platypus import (
+    Flowable,
     HRFlowable,
     Image,
     KeepTogether,
@@ -505,6 +507,84 @@ def _style_docx_table(table: Any, rows: list[list[str]]) -> None:
                     run.font.color.rgb = RGBColor.from_string("FFFFFF")
 
 
+# Space left above each signature line (room for a hand signature).
+SIGNATURE_SPACE_MM = 16
+
+
+def signature_texts(ir: DocumentIR) -> list[tuple[str, str, str]]:
+    """Per signer, the lines under the signing line: ``(name)`` (dots when no name), the role, and a date to fill in."""
+
+    thai = is_thai_locale(ir.locale)
+    date_line = "วันที่ ......../......../........" if thai else "Date ......../......../........"
+    blank = "(" + "." * 36 + ")"
+    return [(f"({signature.name})" if signature.name else blank, signature.label, date_line) for signature in ir.signatures]
+
+
+def _docx_signatures(document: Any, ir: DocumentIR, text_width: int) -> None:
+    """A borderless table with one column per signer: space, a line to sign on, name, role and date, centred."""
+
+    document.add_paragraph().paragraph_format.keep_with_next = True
+    table = document.add_table(rows=1, cols=len(ir.signatures))
+    width = int(text_width / len(ir.signatures))
+    for cell, (name, label, date_line) in zip(table.rows[0].cells, signature_texts(ir)):
+        cell.width = width
+        space = cell.paragraphs[0]
+        space.paragraph_format.space_before = Pt(SIGNATURE_SPACE_MM * 72 / 25.4 - 12)
+        space.paragraph_format.keep_with_next = True
+        line = cell.add_paragraph()
+        line.paragraph_format.keep_with_next = True
+        border = OxmlElement("w:pBdr")
+        border.append(_border("bottom", size=6, color="000000"))
+        line.paragraph_format.left_indent = line.paragraph_format.right_indent = Mm(6)
+        line._p.get_or_add_pPr().append(border)
+        for number, value in enumerate((name, label, date_line)):
+            paragraph = cell.add_paragraph(value)
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            paragraph.paragraph_format.space_after = Pt(0)
+            if number < 2:
+                paragraph.paragraph_format.keep_with_next = True
+            if number == 2:
+                for run in paragraph.runs:
+                    run.font.size = Pt(9)
+                    run.font.color.rgb = RGBColor.from_string(MUTED_HEX)
+
+
+class _SignatureField(Flowable):
+    """Room to sign above a line, with a PDF signature field (/FT /Sig) over it that Acrobat and other readers can sign."""
+
+    def __init__(self, name: str, tooltip: str, width: float, height: float = SIGNATURE_SPACE_MM * mm) -> None:
+        super().__init__()
+        self.name = name
+        self.tooltip = tooltip
+        self.width = width
+        self.height = height
+
+    def wrap(self, available_width: float, available_height: float) -> tuple[float, float]:
+        return self.width, self.height
+
+    def draw(self) -> None:
+        canvas = self.canv
+        inset = 6 * mm
+        canvas.saveState()
+        canvas.setLineWidth(0.6)
+        canvas.line(inset, 1.5 * mm, self.width - inset, 1.5 * mm)
+        canvas.restoreState()
+        x, y = canvas.absolutePosition(inset, 1.5 * mm)
+        form = canvas.acroForm
+        field = PDFDictionary({
+            "FT": PDFName("Sig"),
+            "T": PDFString(self.name),
+            "TU": PDFString(self.tooltip),
+            "P": canvas._doc.thisPageRef(),
+            "Rect": PDFArray((x, y, x + self.width - 2 * inset, y + self.height - 2 * mm)),
+            "Subtype": PDFName("Widget"),
+            "Type": PDFName("Annot"),
+            "F": 4,  # print
+        })
+        canvas._addAnnotation(field)
+        form.fields.append(form.getRef(field))
+
+
 def _docx_amount_due(paragraph: Any) -> None:
     """The amount to pay: bold accent text on the tint, with an accent rule above."""
 
@@ -626,6 +706,8 @@ def _render_docx(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
                     document.add_paragraph(image.caption)
             if index == totals_at:
                 add_totals()
+        if ir.signatures:
+            _docx_signatures(document, ir, section.page_width - section.left_margin - section.right_margin)
         document.save(str(temporary))
         os.replace(temporary, final)
     except Exception as exc:
@@ -875,6 +957,20 @@ def _render_pdf(ir: DocumentIR, output_dir: Path) -> ArtifactRef:
                 story[start:] = [KeepTogether(story[start:])]
             if index == totals_at:
                 add_totals()
+        if ir.signatures:
+            # Signers side by side; the block is never split across pages.
+            column = frame / len(ir.signatures)
+            centre = ParagraphStyle("DocumentSignature", parent=body, alignment=TA_CENTER)
+            centre_small = ParagraphStyle("DocumentSignatureDate", parent=centre, fontSize=9, leading=13, textColor=muted)
+            cells = [
+                [_SignatureField(f"signature_{number}", label, column - PDF_CELL_PADDING),
+                 text(name, centre, column - PDF_CELL_PADDING), text(label, centre, column - PDF_CELL_PADDING),
+                 text(date_line, centre_small, column - PDF_CELL_PADDING)]
+                for number, (name, label, date_line) in enumerate(signature_texts(ir), start=1)
+            ]
+            block = Table([cells], colWidths=[column] * len(cells))
+            block.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]))
+            story.append(KeepTogether([Spacer(1, 12 * mm), block]))
 
         document = SimpleDocTemplate(str(temporary), pagesize=A4, rightMargin=15 * mm, leftMargin=15 * mm, topMargin=15 * mm, bottomMargin=15 * mm)
         label = _pdf_value(_footer_label(ir), font_name)

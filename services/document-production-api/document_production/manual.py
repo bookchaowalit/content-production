@@ -31,6 +31,7 @@ from .renderers import (
     amount_due_index,
     display_cell,
     numeric_columns,
+    signature_texts,
     split_label,
     totals_after_section,
     totals_heading,
@@ -204,6 +205,28 @@ def build_word_guide(ir: DocumentIR) -> ManualGuide:
         if index - 1 == totals_at:
             add_totals()
 
+    if ir.signatures:
+        texts = signature_texts(ir)
+        guide.layer("ช่องลงนาม", "Table ไม่มีเส้น, ย่อหน้ากึ่งกลาง", content=", ".join(label for _, label, _ in texts), position="ท้ายเอกสาร")
+        guide.step(
+            "แทรกตารางไม่มีเส้น 1 แถว ช่องละหนึ่งผู้ลงนาม",
+            tool="Insert ▸ Table ▸ Insert Table… / Table Design ▸ Borders ▸ No Border",
+            value=f"Number of columns = {len(texts)}, Number of rows = 1",
+            section="ช่องลงนาม",
+        )
+        for name, label, date_line in texts:
+            guide.step(
+                "เว้นที่ให้เซ็น แล้วทำเส้นใต้ย่อหน้าเปล่าเป็นเส้นลงนาม จากนั้นพิมพ์ชื่อ ตำแหน่ง และวันที่ จัดกึ่งกลาง (Ctrl+E)",
+                tool="Home ▸ Paragraph ▸ Borders ▸ Bottom Border",
+                target=label,
+                value=f"{name} / {label} / {date_line}",
+                section="ช่องลงนาม",
+            )
+        guide.step(
+            "ถ้าจะให้เซ็นดิจิทัลใน Word ให้ใช้เส้นลงนามของ Word แทนเส้นธรรมดา (PDF จากเครื่องมือมีช่องเซ็นให้แล้ว)",
+            tool="Insert ▸ Text ▸ Signature Line",
+            section="ช่องลงนาม",
+        )
     guide.step("บันทึกเป็น Word", tool="File ▸ Save As", value="document.docx", section="บันทึกและส่งออก")
     guide.step("ส่งออก PDF", tool="File ▸ Export ▸ Create PDF/XPS", value="document.pdf", section="บันทึกและส่งออก")
     guide.checks = [

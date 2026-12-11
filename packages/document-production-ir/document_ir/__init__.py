@@ -12,6 +12,7 @@ from .models import (
     DocumentRequest,
     DocumentRow,
     DocumentSection,
+    DocumentSignature,
     DocumentStatus,
     DocumentTable,
     IssuerInput,
@@ -26,6 +27,7 @@ from .models import (
     ScanImportRequest,
     ScanImportResult,
     ScanPageEvidence,
+    SignatureInput,
     ValidationIssue,
 )
 from .validation import thai_tax_id_valid, validate_request
@@ -42,6 +44,7 @@ __all__ = [
     "DocumentRequest",
     "DocumentRow",
     "DocumentSection",
+    "DocumentSignature",
     "DocumentStatus",
     "DocumentTable",
     "IssuerInput",
@@ -56,6 +59,7 @@ __all__ = [
     "ScanImportRequest",
     "ScanImportResult",
     "ScanPageEvidence",
+    "SignatureInput",
     "ValidationIssue",
     "thai_tax_id_valid",
     "validate_request",

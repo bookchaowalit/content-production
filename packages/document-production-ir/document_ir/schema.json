@@ -61,6 +61,20 @@
         {"type": "null"}
       ]
     },
+    "signatures": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "Places to sign at the end, side by side: a line in the DOCX and a signature field in the PDF.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label"],
+        "properties": {
+          "label": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Who signs, e.g. ผู้มีอำนาจลงนาม."},
+          "name": {"type": ["string", "null"], "minLength": 1, "maxLength": 100, "description": "Printed name in brackets under the line."}
+        }
+      }
+    },
     "locale": {"type": "string", "minLength": 2},
     "currency": {"type": "string", "enum": ["THB", "USD", "EUR"]},
     "title": {"type": "string", "minLength": 1},

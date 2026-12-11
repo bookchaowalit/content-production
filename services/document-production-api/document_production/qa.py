@@ -14,7 +14,7 @@ from document_ir import ArtifactRef, DocumentIR
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError, PdfStreamError
 
-from .renderers import _header_lines, totals_lines
+from .renderers import _header_lines, signature_texts, totals_lines
 
 
 @dataclass(frozen=True)
@@ -49,7 +49,8 @@ def _critical_texts(ir: DocumentIR) -> list[str]:
     issuer = [ir.issuer.name, *ir.issuer.lines] if ir.issuer else []
     note = ir.credit_note or ir.debit_note
     reason = [note.reason] if note else []
-    return [*issuer, ir.title, ir.customer_name, *_header_lines(ir), *ir.customer_lines, *reason, *totals_lines(ir)]
+    signers = [value for name, label, _ in signature_texts(ir) for value in ((name, label) if not name.startswith("(.") else (label,))]
+    return [*issuer, ir.title, ir.customer_name, *_header_lines(ir), *ir.customer_lines, *reason, *totals_lines(ir), *signers]
 
 
 def _docx_text(path: Path) -> str:
@@ -97,6 +98,11 @@ def qa_document(ir: DocumentIR, artifacts: list[ArtifactRef], output_dir: str | 
                 for expected in critical_texts:
                     if expected not in extracted:
                         issues.append(_issue("document_text_missing", f"{artifact.filename}: {expected}"))
+                if ir.signatures:
+                    fields = PdfReader(str(path)).get_fields() or {}
+                    signable = [name for name, field in fields.items() if field.get("/FT") == "/Sig"]
+                    if len(signable) != len(ir.signatures):
+                        issues.append(_issue("signature_field_missing", f"{artifact.filename}: {len(signable)} of {len(ir.signatures)}"))
         except (OSError, ValueError, TypeError, PdfReadError, PdfStreamError):
             issues.append(_issue("document_text_unreadable", artifact.filename))
 
