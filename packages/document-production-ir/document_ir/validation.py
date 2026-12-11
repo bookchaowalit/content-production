@@ -50,8 +50,10 @@ def validate_request(request: Mapping[str, Any] | DocumentRequest) -> list[Valid
         issues.append(_issue("template_id_required", "template_id", "template_id is required"))
     if not parsed.template_version:
         issues.append(_issue("template_version_required", "template_version", "template_version is required"))
-    if not parsed.document_id:
-        issues.append(_issue("document_id_required", "document_id", "document_id is required"))
+    if parsed.document_id is not None and parsed.numbering is not None:
+        issues.append(_issue("document_id_and_numbering", "numbering", "set document_id or numbering, not both"))
+    elif not parsed.document_id and parsed.numbering is None:
+        issues.append(_issue("document_id_required", "document_id", "document_id is required (or set numbering to have one assigned)"))
     if not parsed.title:
         issues.append(_issue("title_required", "title", "title is required"))
     if not parsed.customer_name:

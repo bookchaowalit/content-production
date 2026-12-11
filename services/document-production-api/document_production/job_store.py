@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -64,6 +65,17 @@ class JobStore:
                     UNIQUE (job_id)
                 );
                 CREATE INDEX IF NOT EXISTS idx_document_jobs_job_id ON document_jobs(job_id);
+                CREATE TABLE IF NOT EXISTS document_numbers (
+                    scope TEXT NOT NULL,
+                    series TEXT NOT NULL,
+                    period TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK (sequence > 0),
+                    key_hash TEXT NOT NULL,
+                    document_id TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    PRIMARY KEY (scope, series, period, sequence),
+                    UNIQUE (scope, key_hash)
+                );
                 """
             )
             self._migrate_legacy_index(connection)
@@ -198,6 +210,74 @@ class JobStore:
             )
             connection.commit()
             return JobClaim("run", replacement_job_id, request_hash, manifest_path, "running")
+        except Exception:
+            if connection.in_transaction:
+                connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def assign_number(self, *, key_hash: str, series: str, period: str, format_number: Callable[[int], str]) -> tuple[int, str]:
+        """Next number in ``series``/``period`` for this idempotency key; the same key always gets the same number."""
+
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT sequence, document_id FROM document_numbers WHERE scope = ? AND key_hash = ?",
+                (self.scope, key_hash),
+            ).fetchone()
+            if row is not None:
+                connection.commit()
+                return int(row["sequence"]), str(row["document_id"])
+            top = connection.execute(
+                "SELECT MAX(sequence) FROM document_numbers WHERE scope = ? AND series = ? AND period = ?",
+                (self.scope, series, period),
+            ).fetchone()[0]
+            sequence = int(top or 0) + 1
+            document_id = format_number(sequence)
+            connection.execute(
+                """
+                INSERT INTO document_numbers (scope, series, period, sequence, key_hash, document_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (self.scope, series, period, sequence, key_hash, document_id, time.time()),
+            )
+            connection.commit()
+            return sequence, document_id
+        except Exception:
+            if connection.in_transaction:
+                connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def release_number(self, key_hash: str) -> bool:
+        """Give a failed job's number back if it is still the last one handed out in its series.
+
+        A number with later numbers after it stays bound to its key (a retry with
+        the same key reuses it), so released numbers never leave a gap.
+        """
+
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT series, period, sequence FROM document_numbers WHERE scope = ? AND key_hash = ?",
+                (self.scope, key_hash),
+            ).fetchone()
+            if row is None:
+                connection.commit()
+                return False
+            top = connection.execute(
+                "SELECT MAX(sequence) FROM document_numbers WHERE scope = ? AND series = ? AND period = ?",
+                (self.scope, row["series"], row["period"]),
+            ).fetchone()[0]
+            released = int(top) == int(row["sequence"])
+            if released:
+                connection.execute("DELETE FROM document_numbers WHERE scope = ? AND key_hash = ?", (self.scope, key_hash))
+            connection.commit()
+            return released
         except Exception:
             if connection.in_transaction:
                 connection.rollback()

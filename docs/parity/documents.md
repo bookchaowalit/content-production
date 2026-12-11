@@ -32,7 +32,7 @@ Before this pass (service `docs/PARITY.md`, Word + invoicing software only):
 | Withholding tax (ภาษีหัก ณ ที่จ่าย) and net payable | Thai accounting tools (Word/Docs: by hand) | **have (new)** | — | `withholding_tax_rate` 0 < r ≤ 15 on the amount before VAT; `withholding_tax`, `net_payable`; QA checks `net_payable` | LOGIC |
 | Amount in Thai words (…บาทถ้วน) | Excel `BAHTTEXT`; Word and Docs have no built-in | **have (new)** | — | `thai_text.baht_text` for THB + `th*` documents, in DOCX, PDF, QA and the Word guide | LOGIC |
 | Discounts, deposits, rounding adjustments | invoicing tools | missing | P2 | | LOGIC |
-| Running document number, status draft/issued/void | invoicing tools | missing | P2 | `document_id` is supplied by the caller | LOGIC |
+| Running document number, status draft/issued/void | invoicing tools | partial (new) | P2 | `numbering` {series, reset yearly/never}: the job runner assigns `INV-2569-0001` from a counter in `jobs.sqlite3`, bound to the idempotency key, failed jobs give the last number back; status draft/issued/void is still missing | LOGIC |
 | Watermark (DRAFT / COPY) | Design ▸ Watermark, Acrobat Edit PDF ▸ Watermark | missing | P2 | | LOGIC |
 | Thai fonts embedded in the PDF | Word/Docs embed on export | have | — | one TTF covering Latin, digits and every Thai code point with real glyphs; a configured incomplete font fails loudly | LOGIC |
 | Thai line breaking in the DOCX | Word, Writer and Docs break Thai by dictionary | have | — | the DOCX carries plain text; the program that opens it breaks lines | LOGIC |
@@ -101,10 +101,15 @@ Spec: [2026-11-12-documents-parity.md](../superpowers/specs/2026-11-12-documents
    optional; unset requests and IRs dump and hash exactly as before) under the
    customer line in DOCX, PDF, QA and the Word guide. Tests:
    `tests/test_customer_details.py`.
+8. **Running document numbers** (`numbering` on `document-request.v1`, optional;
+   `document_id` is now optional when `numbering` is set): per-series, per-year
+   counter in the job store, same number on retry and replay, failed jobs give the
+   last number back, concurrent jobs never share a number. Tests:
+   `tests/test_numbering.py`.
 
 ## Roadmap (prioritised)
 
-1. P2 — Running document numbers and draft/issued/void status. Seller and buyer
+1. P2 — Draft/issued/void status (running numbers are done). Seller and buyer
    tax IDs and addresses are done; a §86/4 full tax invoice still needs checking
    item by item against the Revenue Department's list before the engine claims it.
 2. P2 — Discounts and deposits in the recipe (QA arithmetic extended the same way as withholding).

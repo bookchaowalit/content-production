@@ -20,6 +20,7 @@ from .budget import BudgetLedger
 from .extraction import BriefRequest
 from .job_store import IdempotencyConflict, JobClaim, JobStore
 from .manual import build_word_guide
+from .numbering import format_document_number, numbering_period
 from .proposal import PROPOSAL_RECIPE_ID, ProposalRequest, build_proposal_ir
 from .qa import qa_document
 from .recipe import RECIPE_ID, RECIPE_IDS, RequestValidationError, build_document_ir
@@ -213,6 +214,13 @@ def run_document_job(
 
     job_id = claim.job_id
     job_dir = root / "jobs" / job_id
+    numbering = getattr(parsed, "numbering", None)
+    assigned: dict[str, Any] | None = None
+
+    def fail_job() -> None:
+        store.finish(job_id, state="failed", manifest_path=None)
+        if assigned is not None:
+            store.release_number(key_hash)
     trace = TraceRecorder(
         tool_id="documents-v1a",
         job_id=job_id,
@@ -234,6 +242,17 @@ def run_document_job(
     try:
         with trace.step("validate", "parse_request", schema=parsed.schema_version):
             pass
+        if numbering is not None and parsed.document_id is None:
+            with trace.step("numbering", "assign_document_number", series=numbering.series, reset=numbering.reset):
+                sequence, number = store.assign_number(
+                    key_hash=key_hash,
+                    series=numbering.series,
+                    period=numbering_period(numbering, parsed.issue_date),
+                    format_number=lambda value: format_document_number(numbering, parsed.issue_date, parsed.locale, value),
+                )
+            assigned = {"series": numbering.series, "sequence": sequence, "document_id": number}
+            # The recipe sees an ordinary request with that number (numbering stays in the hash and manifest).
+            parsed = parsed.model_copy(update={"document_id": number, "numbering": None})
         with trace.step("recipe", "build_ir", recipe=recipe_version):
             ir = ir_builder(parsed)
         trace.ir_document(ir.model_dump(mode="json"), schema=ir.schema_version, path=job_dir / "ir.json")
@@ -252,7 +271,7 @@ def run_document_job(
                 status="failed",
             )
             _trace_failure(trace, job_dir, root, "writing_check_failed")
-            store.finish(job_id, state="failed", manifest_path=None)
+            fail_job()
             blocked_qa = {"status": "failed", "issues": writing.qa_issues(), "page_count": None, "writing": writing.to_dict()}
             return JobResult(job_id, "failed", model_calls, [], blocked_qa, event.to_dict(), None, "writing_check_failed")
         with trace.step("render", "render_docx_pdf", sections=len(ir.sections), totals=sorted(ir.derived_totals)) as render_step:
@@ -275,7 +294,7 @@ def run_document_job(
         )
         if status != "accepted":
             _trace_failure(trace, job_dir, root, "qa_failed")
-            store.finish(job_id, state="failed", manifest_path=None)
+            fail_job()
             return JobResult(job_id, status, model_calls, [artifact.model_dump() for artifact in artifacts], qa_payload, event.to_dict(), None, "qa_failed")
 
         manifest = {
@@ -288,8 +307,8 @@ def run_document_job(
             "qa": qa_payload,
             "cost_event": event.to_dict(),
         }
-        if manifest_metadata is not None:
-            manifest["metadata"] = manifest_metadata
+        if manifest_metadata is not None or assigned is not None:
+            manifest["metadata"] = {**(manifest_metadata or {}), **({"numbering": assigned} if assigned else {})}
         manifest_path = job_dir / "manifest.json"
         _atomic_json(manifest_path, manifest)
         _atomic_json(job_dir / "ir.json", ir.model_dump(mode="json"))
@@ -310,7 +329,7 @@ def run_document_job(
             status="failed",
         )
         _trace_failure(trace, job_dir, root, type(exc).__name__)
-        store.finish(job_id, state="failed", manifest_path=None)
+        fail_job()
         issues = [{"code": issue.code, "message": issue.message} for issue in exc.issues]
         return JobResult(job_id, "failed", model_calls, [], {"status": "failed", "issues": issues, "page_count": None}, event.to_dict(), None, type(exc).__name__)
     except (OSError, TypeError, ValueError, RuntimeError, KeyError) as exc:
@@ -324,7 +343,7 @@ def run_document_job(
             status="failed",
         )
         _trace_failure(trace, job_dir, root, type(exc).__name__)
-        store.finish(job_id, state="failed", manifest_path=None)
+        fail_job()
         return JobResult(job_id, "failed", model_calls, [], {"status": "failed", "issues": [{"code": type(exc).__name__, "message": "job failed before acceptance"}], "page_count": None}, event.to_dict(), None, type(exc).__name__)
 
 

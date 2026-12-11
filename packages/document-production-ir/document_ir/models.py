@@ -72,11 +72,24 @@ class IssuerInput(ContractModel):
     logo: IssuerLogoInput | None = None
 
 
+class NumberingInput(ContractModel):
+    """Ask the job runner for the next running number instead of supplying ``document_id``.
+
+    Numbers look like ``INV-2569-0001`` (yearly, Buddhist year for th-* locales,
+    by issue date) or ``INV-0001`` (never reset).
+    """
+
+    series: str = Field(min_length=1, max_length=16, pattern=r"^[A-Za-z0-9][A-Za-z0-9-]*$")
+    reset: Literal["yearly", "never"] = "yearly"
+
+
 class DocumentRequest(ContractModel):
     schema_version: str = "document-request.v1"
     template_id: str
     template_version: str
-    document_id: str
+    # Either a caller-supplied number, or ``numbering`` and the job runner assigns one.
+    document_id: str | None = None
+    numbering: NumberingInput | None = None
     locale: str = "th-TH"
     currency: str
     title: str
@@ -103,7 +116,7 @@ class DocumentRequest(ContractModel):
         # Fields added after v1 shipped are left out when unset, so a request
         # dumps (and hashes for idempotency) exactly as it did before them.
         data: dict[str, Any] = handler(self)
-        for key in ("withholding_tax_rate", "issuer", "customer_tax_id", "customer_branch"):
+        for key in ("document_id", "numbering", "withholding_tax_rate", "issuer", "customer_tax_id", "customer_branch"):
             if key in data and data[key] is None:
                 del data[key]
         if data.get("customer_address") == []:

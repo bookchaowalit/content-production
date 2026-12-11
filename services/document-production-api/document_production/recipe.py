@@ -90,6 +90,9 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
 
     parsed = request if isinstance(request, DocumentRequest) else DocumentRequest.model_validate(request)
     issues = validate_request(parsed)
+    if not issues and parsed.document_id is None:
+        issues.append(ValidationIssue(code="document_number_not_assigned", path="numbering",
+                                      message="numbering is assigned by the job runner (render); build_document_ir needs document_id"))
     if parsed.template_id not in RECIPE_IDS or parsed.template_version != "1":
         issues.append(ValidationIssue(code="unsupported_template", path="template_id", message="only invoice@1 and quotation@1 are supported"))
     if issues:
@@ -140,7 +143,7 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         assumptions["withholding_tax_rate"] = f"{parsed.withholding_tax_rate:g}"
     issuer = _issuer(parsed, thai, image_root, assumptions)
     return DocumentIR(
-        document_id=parsed.document_id,
+        document_id=str(parsed.document_id),
         template_ref=f"{parsed.template_id}@{parsed.template_version}",
         locale=parsed.locale,
         currency=parsed.currency,
