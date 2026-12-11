@@ -84,9 +84,9 @@ class NumberingInput(ContractModel):
 
 
 class CreditNoteInput(ContractModel):
-    """The tax invoice a credit note (ใบลดหนี้, Revenue Code §86/10) reduces, and why.
+    """The tax invoice a credit note (ใบลดหนี้, §86/10) reduces or a debit note (ใบเพิ่มหนี้, §86/9) raises, and why.
 
-    The line items of a credit-note request are what is credited (the difference).
+    The line items of a credit-note or debit-note request are the difference.
     """
 
     original_document_id: str = Field(min_length=1, max_length=40)
@@ -133,6 +133,8 @@ class DocumentRequest(ContractModel):
     customer_branch: str | None = Field(default=None, min_length=1, max_length=100)
     # Required for credit-note@1 only.
     credit_note: CreditNoteInput | None = None
+    # Required for debit-note@1 only; the same fields.
+    debit_note: CreditNoteInput | None = None
 
     @field_validator("withholding_tax_rate", mode="before")
     @classmethod
@@ -144,7 +146,7 @@ class DocumentRequest(ContractModel):
         # Fields added after v1 shipped are left out when unset, so a request
         # dumps (and hashes for idempotency) exactly as it did before them.
         data: dict[str, Any] = handler(self)
-        for key in ("document_id", "numbering", "void_reason", "withholding_tax_rate", "issuer", "customer_tax_id", "customer_branch", "credit_note"):
+        for key in ("document_id", "numbering", "void_reason", "withholding_tax_rate", "issuer", "customer_tax_id", "customer_branch", "credit_note", "debit_note"):
             if key in data and data[key] is None:
                 del data[key]
         if data.get("customer_address") == []:
@@ -188,7 +190,7 @@ class DocumentIssuer(ContractModel):
 
 
 class DocumentCreditNote(ContractModel):
-    """The original tax invoice a credit note refers to, and the reason, as printed."""
+    """The original tax invoice a credit or debit note refers to, and the reason, as printed."""
 
     original_document_id: str
     original_issue_date: date
@@ -214,12 +216,13 @@ class DocumentIR(ContractModel):
     status: DocumentStatus = "issued"
     void_reason: str | None = None
     credit_note: DocumentCreditNote | None = None
+    debit_note: DocumentCreditNote | None = None
 
     @model_serializer(mode="wrap")
     def _omit_unset_parties(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         # Issued documents without an issuer or buyer details dump exactly as they did before those fields existed.
         data: dict[str, Any] = handler(self)
-        for key in ("issuer", "void_reason", "credit_note"):
+        for key in ("issuer", "void_reason", "credit_note", "debit_note"):
             if key in data and data[key] is None:
                 del data[key]
         if data.get("customer_lines") == []:

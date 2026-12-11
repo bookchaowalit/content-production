@@ -30,36 +30,44 @@ def thai_tax_id_valid(digits: str) -> bool:
 
 
 CREDIT_NOTE_TEMPLATE = "credit-note"
+DEBIT_NOTE_TEMPLATE = "debit-note"
+# template id -> (request field, word the Thai title must contain, English word, what the note does)
+_NOTES = {
+    CREDIT_NOTE_TEMPLATE: ("credit_note", "ใบลดหนี้", "credit note"),
+    DEBIT_NOTE_TEMPLATE: ("debit_note", "ใบเพิ่มหนี้", "debit note"),
+}
 
 
-def _credit_note_issues(parsed: DocumentRequest) -> list[ValidationIssue]:
-    """§86/10: a credit note names the original tax invoice, its date, its value and the reason, and says ใบลดหนี้."""
+def _note_issues(parsed: DocumentRequest) -> list[ValidationIssue]:
+    """§86/10 and §86/9: a credit or debit note names the original tax invoice, its date, its value and the reason, and says what it is."""
 
-    credit = parsed.credit_note
-    if parsed.template_id != CREDIT_NOTE_TEMPLATE:
-        if credit is None:
-            return []
-        return [_issue("credit_note_not_allowed", "credit_note", "credit_note is only for template credit-note")]
     issues: list[ValidationIssue] = []
-    if credit is None:
-        issues.append(_issue("credit_note_required", "credit_note",
-                             "name the original tax invoice (number, date, value before VAT) and the reason"))
-    else:
-        if credit.original_amount <= 0:
-            issues.append(_issue("credit_note_original_amount_invalid", "credit_note.original_amount",
-                                 "original_amount is the original invoice's value before VAT and must be above 0"))
-        if credit.original_issue_date > parsed.issue_date:
-            issues.append(_issue("original_after_credit_note", "credit_note.original_issue_date",
-                                 "the original tax invoice cannot be dated after the credit note"))
-        if parsed.document_id and credit.original_document_id == parsed.document_id:
-            issues.append(_issue("credit_note_references_itself", "credit_note.original_document_id",
-                                 "a credit note needs its own number, not the original invoice's"))
-    if parsed.withholding_tax_rate is not None:
-        issues.append(_issue("withholding_not_for_credit_note", "withholding_tax_rate", "a credit note carries no withholding tax"))
-    thai = parsed.locale.lower().startswith("th")
-    word = "ใบลดหนี้" if thai else "credit note"
-    if parsed.title and word not in (parsed.title if thai else parsed.title.casefold()):
-        issues.append(_issue("credit_note_title", "title", f"the title must say {word}"))
+    for template, (field, thai_word, english_word) in _NOTES.items():
+        note = getattr(parsed, field)
+        kind = english_word.replace(" ", "_")
+        if parsed.template_id != template:
+            if note is not None:
+                issues.append(_issue(f"{kind}_not_allowed", field, f"{field} is only for template {template}"))
+            continue
+        if note is None:
+            issues.append(_issue(f"{kind}_required", field,
+                                 "name the original tax invoice (number, date, value before VAT) and the reason"))
+        else:
+            if note.original_amount <= 0:
+                issues.append(_issue(f"{kind}_original_amount_invalid", f"{field}.original_amount",
+                                     "original_amount is the original invoice's value before VAT and must be above 0"))
+            if note.original_issue_date > parsed.issue_date:
+                issues.append(_issue(f"original_after_{kind}", f"{field}.original_issue_date",
+                                     f"the original tax invoice cannot be dated after the {english_word}"))
+            if parsed.document_id and note.original_document_id == parsed.document_id:
+                issues.append(_issue(f"{kind}_references_itself", f"{field}.original_document_id",
+                                     f"a {english_word} needs its own number, not the original invoice's"))
+        if parsed.withholding_tax_rate is not None:
+            issues.append(_issue(f"withholding_not_for_{kind}", "withholding_tax_rate", f"a {english_word} carries no withholding tax"))
+        thai = parsed.locale.lower().startswith("th")
+        word = thai_word if thai else english_word
+        if parsed.title and word not in (parsed.title if thai else parsed.title.casefold()):
+            issues.append(_issue(f"{kind}_title", "title", f"the title must say {word}"))
     return issues
 
 
@@ -96,7 +104,7 @@ def validate_request(request: Mapping[str, Any] | DocumentRequest) -> list[Valid
         issues.append(_issue("void_reason_without_void", "void_reason", "void_reason is only for status void"))
     if not parsed.title:
         issues.append(_issue("title_required", "title", "title is required"))
-    issues.extend(_credit_note_issues(parsed))
+    issues.extend(_note_issues(parsed))
     if not parsed.customer_name:
         issues.append(_issue("customer_name_required", "customer_name", "customer_name is required"))
     if parsed.currency not in SUPPORTED_CURRENCIES:

@@ -220,6 +220,24 @@ otherwise):
 - Draft and void work as for invoices. Other requests and IRs dump and hash
   exactly as before.
 
+## Debit note (ใบเพิ่มหนี้, Revenue Code §86/9)
+
+`debit-note@1` works like `credit-note@1`, with `debit_note` (the same four
+fields) in place of `credit_note`; the line items are what is added.
+
+- Printed and checked the same way, with `เหตุผลที่เพิ่มหนี้` and
+  `รายการที่เพิ่มหนี้`; `มูลค่าที่ถูกต้อง` is the original value plus the
+  difference, and the last line is `รวมเพิ่มหนี้ทั้งสิ้น` (`Total added`).
+- Rules mirror the credit note with `debit_note_*` codes: `debit_note_required`,
+  `debit_note_not_allowed`, `debit_note_title` (the title must say
+  `ใบเพิ่มหนี้`, or `debit note` outside `th*` locales),
+  `original_after_debit_note`, `debit_note_references_itself`,
+  `debit_note_original_amount_invalid`, `withholding_not_for_debit_note`.
+- A debit note has no upper limit. It is kept in the same running total as the
+  credit notes (counted down), so a later credit note may take off the original
+  value plus the debit notes issued here. A voided original takes no debit
+  note (`original_voided`); a voided debit note no longer counts.
+
 ## Issuer letterhead
 
 - `issuer` (optional) on `invoice@1` and `quotation@1` prints a letterhead above

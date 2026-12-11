@@ -30,6 +30,23 @@
         {"type": "null"}
       ]
     },
+    "debit_note": {
+      "description": "Required for template debit-note (ใบเพิ่มหนี้, §86/9), not allowed otherwise. The line items are what is added.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["original_document_id", "original_issue_date", "original_amount", "reason"],
+          "properties": {
+            "original_document_id": {"type": "string", "minLength": 1, "maxLength": 40, "description": "Number of the original tax invoice."},
+            "original_issue_date": {"type": "string", "format": "date"},
+            "original_amount": {"description": "Value before VAT on the original tax invoice.", "anyOf": [{"type": "number"}, {"type": "string", "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"}]},
+            "reason": {"type": "string", "minLength": 1, "maxLength": 300, "description": "Why the debit note is issued, e.g. extra goods delivered."}
+          }
+        },
+        {"type": "null"}
+      ]
+    },
     "locale": {"type": "string", "minLength": 2},
     "currency": {"type": "string", "enum": ["THB", "USD", "EUR"]},
     "title": {"type": "string", "minLength": 1},

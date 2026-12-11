@@ -349,8 +349,10 @@ class JobStore:
     def credit_problem(self, *, original_document_id: str, original_amount: Decimal, amount: Decimal, key_hash: str) -> str | None:
         """Why a credit note of ``amount`` against ``original_document_id`` cannot be issued, or ``None``.
 
-        A void original takes no credit note, and the credit notes issued here
-        (void ones left out) never add up to more than the original's value.
+        ``amount`` is negative for a debit note, which raises what later credit
+        notes may take off. A void original takes no credit or debit note, and
+        the notes issued here (void ones left out) never take off more than the
+        original's value plus its debit notes.
         """
 
         connection = self._connect()
@@ -378,7 +380,7 @@ class JobStore:
         return None
 
     def record_credit(self, *, document_id: str, original_document_id: str, amount: Decimal, key_hash: str) -> None:
-        """Remember an accepted credit note so later ones against the same invoice add up."""
+        """Remember an accepted credit note (positive ``amount``) or debit note (negative) so later ones add up."""
 
         connection = self._connect()
         try:
