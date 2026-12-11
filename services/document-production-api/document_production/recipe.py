@@ -23,7 +23,8 @@ MONEY = Decimal("0.01")
 RECIPE_ID = "invoice-v1"
 QUOTATION_RECIPE_ID = "quotation-v1"
 CREDIT_NOTE_RECIPE_ID = "credit-note-v1"
-RECIPE_IDS = {"invoice": RECIPE_ID, "quotation": QUOTATION_RECIPE_ID, "credit-note": CREDIT_NOTE_RECIPE_ID}
+DEBIT_NOTE_RECIPE_ID = "debit-note-v1"
+RECIPE_IDS = {"invoice": RECIPE_ID, "quotation": QUOTATION_RECIPE_ID, "credit-note": CREDIT_NOTE_RECIPE_ID, "debit-note": DEBIT_NOTE_RECIPE_ID}
 _THAI_COLUMNS = ["รายการ", "จำนวน", "ราคาต่อหน่วย", "ภาษี %", "จำนวนเงิน"]
 _ITEM_LABELS = {
     "default": ("Items", ["Description", "Qty", "Unit price", "Tax %", "Line total"]),
@@ -31,8 +32,11 @@ _ITEM_LABELS = {
     "quotation-th": ("รายการเสนอราคา", _THAI_COLUMNS),
     "credit-note-th": ("รายการที่ลดหนี้", _THAI_COLUMNS),
     "credit-note-default": ("Credited items", ["Description", "Qty", "Unit price", "Tax %", "Line total"]),
+    "debit-note-th": ("รายการที่เพิ่มหนี้", _THAI_COLUMNS),
+    "debit-note-default": ("Added items", ["Description", "Qty", "Unit price", "Tax %", "Line total"]),
 }
 _CREDIT_REASON_HEADINGS = {"default": "Reason for this credit note", "th": "เหตุผลที่ลดหนี้"}
+_DEBIT_REASON_HEADINGS = {"default": "Reason for this debit note", "th": "เหตุผลที่เพิ่มหนี้"}
 _NOTES_HEADINGS = {"default": "Notes", "th": "หมายเหตุ"}
 # Shown in place of the number on a draft that has none yet.
 _DRAFT_NUMBER = {"default": "DRAFT", "th": "ร่าง"}
@@ -89,7 +93,7 @@ def _issuer(parsed: DocumentRequest, thai: bool, image_root: str | Path | None, 
 
 
 def credited_amount(request: DocumentRequest) -> Decimal:
-    """What a credit note takes off: its line items before VAT, rounded line by line as on the document."""
+    """What a credit note takes off (or a debit note adds): its line items before VAT, rounded line by line as on the document."""
 
     return _money(sum((_money(item.quantity * item.unit_price) for item in request.line_items), Decimal(0)))
 
@@ -107,7 +111,7 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         issues.append(ValidationIssue(code="document_number_not_assigned", path="numbering",
                                       message="numbering is assigned by the job runner (render); build_document_ir needs document_id"))
     if parsed.template_id not in RECIPE_IDS or parsed.template_version != "1":
-        issues.append(ValidationIssue(code="unsupported_template", path="template_id", message="only invoice@1, quotation@1 and credit-note@1 are supported"))
+        issues.append(ValidationIssue(code="unsupported_template", path="template_id", message="only invoice@1, quotation@1, credit-note@1 and debit-note@1 are supported"))
     if issues:
         raise RequestValidationError(issues)
 
@@ -171,6 +175,19 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         sections.insert(0, DocumentSection(heading=_CREDIT_REASON_HEADINGS["th" if thai else "default"], paragraphs=[credit.reason]))
         credit_note = DocumentCreditNote(original_document_id=credit.original_document_id,
                                          original_issue_date=credit.original_issue_date, reason=credit.reason)
+    debit_note = None
+    if parsed.debit_note is not None:
+        debit = parsed.debit_note
+        original = _money(debit.original_amount)
+        # §86/9 order: original value, correct value, difference, VAT on the difference, total added.
+        derived_totals = {
+            "original_amount": _money_text(original),
+            "corrected_amount": _money_text(original + subtotal),
+            **derived_totals,
+        }
+        sections.insert(0, DocumentSection(heading=_DEBIT_REASON_HEADINGS["th" if thai else "default"], paragraphs=[debit.reason]))
+        debit_note = DocumentCreditNote(original_document_id=debit.original_document_id,
+                                        original_issue_date=debit.original_issue_date, reason=debit.reason)
     issuer = _issuer(parsed, thai, image_root, assumptions)
     document_id = parsed.document_id or _DRAFT_NUMBER["th" if thai else "default"]
     return DocumentIR(
@@ -190,4 +207,5 @@ def build_document_ir(request: Mapping[str, Any] | DocumentRequest, *, image_roo
         status=parsed.status,
         void_reason=parsed.void_reason,
         credit_note=credit_note,
+        debit_note=debit_note,
     )

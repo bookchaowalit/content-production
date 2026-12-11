@@ -45,6 +45,7 @@ TEMPLATE_TYPES: dict[str, str] = {
     "invoice": "report",
     "quotation": "report",
     "credit-note": "report",
+    "debit-note": "report",
     "proposal": "proposal",
     "report": "report",
     "spec-sheet": "report",

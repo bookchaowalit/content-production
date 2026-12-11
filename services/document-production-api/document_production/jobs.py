@@ -221,10 +221,13 @@ def run_document_job(
     job_id = claim.job_id
     job_dir = root / "jobs" / job_id
     numbering = getattr(parsed, "numbering", None)
-    # Only requests that carry a status (invoice@1, quotation@1, credit-note@1) are tracked.
+    # Only requests that carry a status (invoice@1, quotation@1, credit-note@1, debit-note@1) are tracked.
     doc_status = getattr(parsed, "status", None)
-    # An issued credit note is checked against, and added to, the credits on its original invoice.
-    credit = getattr(parsed, "credit_note", None) if doc_status == "issued" else None
+    # An issued credit or debit note is checked against, and added to, the running total on its
+    # original invoice: credits count up, debits count down.
+    note_field = "debit_note" if getattr(parsed, "debit_note", None) is not None else "credit_note"
+    credit = getattr(parsed, note_field, None) if doc_status == "issued" else None
+    credit_sign = -1 if note_field == "debit_note" else 1
     assigned: dict[str, Any] | None = None
 
     def fail_job() -> None:
@@ -270,9 +273,9 @@ def run_document_job(
                 raise RequestValidationError([ValidationIssue(code=problem, path="document_id", message=_STATUS_PROBLEMS[problem])])
         if credit is not None:
             problem = store.credit_problem(original_document_id=credit.original_document_id, original_amount=credit.original_amount,
-                                           amount=credited_amount(parsed), key_hash=key_hash)
+                                           amount=credit_sign * credited_amount(parsed), key_hash=key_hash)
             if problem is not None:
-                raise RequestValidationError([ValidationIssue(code=problem, path="credit_note", message=_CREDIT_PROBLEMS[problem])])
+                raise RequestValidationError([ValidationIssue(code=problem, path=note_field, message=_CREDIT_PROBLEMS[problem])])
         with trace.step("recipe", "build_ir", recipe=recipe_version):
             ir = ir_builder(parsed)
         trace.ir_document(ir.model_dump(mode="json"), schema=ir.schema_version, path=job_dir / "ir.json")
@@ -345,7 +348,7 @@ def run_document_job(
             store.record_status(document_id=str(parsed.document_id), status=doc_status, key_hash=key_hash, void_reason=parsed.void_reason)
         if credit is not None:
             store.record_credit(document_id=str(parsed.document_id), original_document_id=credit.original_document_id,
-                                amount=credited_amount(parsed), key_hash=key_hash)
+                                amount=credit_sign * credited_amount(parsed), key_hash=key_hash)
         store.finish(job_id, state="accepted", manifest_path=str(manifest_path.relative_to(root)))
         return _from_manifest(manifest, manifest_path)
     except RequestValidationError as exc:
@@ -378,8 +381,8 @@ def run_document_job(
 
 
 _CREDIT_PROBLEMS = {
-    "original_voided": "the original tax invoice was voided here; it takes no credit note",
-    "credit_exceeds_original": "with the credit notes already issued against it, this goes over the original invoice's value before VAT",
+    "original_voided": "the original tax invoice was voided here; it takes no credit or debit note",
+    "credit_exceeds_original": "with the notes already issued against it, this takes off more than the original invoice's value before VAT (plus its debit notes)",
 }
 _STATUS_PROBLEMS = {
     "document_voided": "this document number was voided; issue a new number instead",
@@ -612,7 +615,7 @@ def run_invoice_job(
     image_root: str | Path | None = None,
     writing_gate: WritingGate = "enforce",
 ) -> JobResult:
-    """Run invoice@1, quotation@1 or credit-note@1; ``image_root`` embeds the issuer's verified logo."""
+    """Run invoice@1, quotation@1, credit-note@1 or debit-note@1; ``image_root`` embeds the issuer's verified logo."""
 
     template_id = request.template_id if isinstance(request, DocumentRequest) else request.get("template_id")
     recipe_version = RECIPE_IDS.get(str(template_id), RECIPE_ID)
