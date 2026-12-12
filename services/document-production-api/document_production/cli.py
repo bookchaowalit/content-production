@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import sys
 from collections.abc import Sequence
@@ -139,6 +140,19 @@ def _parser() -> argparse.ArgumentParser:
             help="enforce: leftover placeholders or chatbot phrases stop the job before rendering; "
             "warn: render anyway and record the findings (only when the owner accepts the text)",
         )
+    renew = commands.add_parser(
+        "renew-timestamp",
+        help="add a new archive time-stamp to a B-LTA PDF before the last one expires",
+    )
+    renew.add_argument("--input", required=True, help="a signed B-LTA PDF")
+    renew.add_argument("--output", required=True, help="path for the renewed PDF (the input is kept as it is)")
+    renew.add_argument(
+        "--if-expires-within",
+        type=int,
+        default=None,
+        metavar="DAYS",
+        help="renew only when the last archive time-stamp expires within DAYS; otherwise report and write nothing",
+    )
     smoke = commands.add_parser("smoke", help="render a bundled structured sample without provider configuration")
     smoke.add_argument(
         "--output",
@@ -186,8 +200,57 @@ def _run_smoke(output: Path) -> int:
     return 0
 
 
+def _run_renew(args: argparse.Namespace) -> int:
+    """Renew the archive time-stamp of one B-LTA PDF, then check every signature in the result."""
+
+    from pyhanko.pdf_utils.misc import PdfReadError
+
+    from .pdf_signing import (
+        SigningError,
+        archive_timestamp_expiry,
+        check_signature,
+        renew_archive_timestamp,
+        signature_names,
+    )
+
+    source, target = Path(args.input), Path(args.output)
+    try:
+        expiry = archive_timestamp_expiry(source)
+    except (OSError, ValueError, PdfReadError) as exc:  # not a file, not a PDF
+        print(f"input error: {source} cannot be read as a PDF ({type(exc).__name__})", file=sys.stderr)
+        return 2
+    if expiry is None:
+        print(f"input error: {source} has no archive time-stamp (sign it at B-LTA first)", file=sys.stderr)
+        return 2
+    if args.if_expires_within is not None:
+        due = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=args.if_expires_within)
+        if expiry > due:
+            print(json.dumps({"status": "not_due", "expires": expiry.isoformat()}, indent=2))
+            return 0
+    try:
+        renewal = renew_archive_timestamp(source, target)
+    except SigningError as exc:
+        print(f"renewal failed: {exc}", file=sys.stderr)
+        return 2
+    problems = {name: check_signature(target, name, "B-LTA") for name in signature_names(target)}
+    summary = {
+        "status": "renewed",
+        "field": renewal.field_name,
+        "expired_before": renewal.expired_before.isoformat(),
+        "expires": renewal.expires_now.isoformat(),
+        "signatures": {name: problem or "ok" for name, problem in problems.items()},
+    }
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if any(problems.values()):
+        print(f"check failed: {target} was written but a signature does not check out; keep using {source}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "renew-timestamp":
+        return _run_renew(args)
     if args.command == "smoke":
         return _run_smoke(Path(args.output))
     if args.command == "brief-shadow":
