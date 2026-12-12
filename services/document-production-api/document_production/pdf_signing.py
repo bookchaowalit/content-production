@@ -10,11 +10,17 @@ The certificate and its passphrase never come from a request: an operator sets
   time-stamp server, B-B without);
 - ``DOCUMENT_PRODUCTION_SIGNING_TRUST_ROOTS``: PEM file with the root certificates of the signer's and the
   time-stamp server's CAs (needed for B-LT and B-LTA, which fetch OCSP/CRL data when signing).
+
+A B-LTA file stays checkable only while the certificate of its last archive time-stamp is valid. Before that
+certificate expires, :func:`renew_archive_timestamp` adds fresh OCSP/CRL data for it and a new archive
+time-stamp over the whole file (same TSA and trust-root settings; the signing key is not needed).
 """
 
 from __future__ import annotations
 
+import datetime
 import os
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 
@@ -25,6 +31,7 @@ from pyhanko.pdf_utils.reader import PdfFileReader
 from pyhanko.pdf_utils.text import TextBoxStyle
 from pyhanko.sign import fields, signers, timestamps
 from pyhanko.sign.diff_analysis import ModificationLevel
+from pyhanko.sign.signers.pdf_signer import PdfTimeStamper
 from pyhanko.sign.validation import (
     DocumentSecurityStore,
     SignatureCoverageLevel,
@@ -181,3 +188,83 @@ def check_signature(path: Path, field_name: str, level: str | None = None) -> st
             if stamp.coverage != SignatureCoverageLevel.ENTIRE_FILE and stamp.modification_level not in allowed:
                 return "file changed after the archive time-stamp"
         return None
+
+
+@dataclass(frozen=True)
+class Renewal:
+    """What :func:`renew_archive_timestamp` did."""
+
+    field_name: str
+    expired_before: datetime.datetime
+    expires_now: datetime.datetime
+
+
+def archive_timestamp_expiry(path: Path) -> datetime.datetime | None:
+    """When the certificate of the last archive time-stamp in ``path`` expires; ``None`` without one."""
+
+    with path.open("rb") as handle:
+        reader = PdfFileReader(handle)
+        stamps = reader.embedded_timestamp_signatures
+        if not stamps:
+            return None
+        return stamps[-1].signer_cert.not_valid_after
+
+
+def signature_names(path: Path) -> list[str]:
+    """Field names of the signatures (not the time-stamps) in ``path``."""
+
+    with path.open("rb") as handle:
+        return [item.field_name for item in PdfFileReader(handle).embedded_regular_signatures]
+
+
+def _next_field_name(reader: PdfFileReader) -> str:
+    taken = {item.field_name for item in reader.embedded_signatures}
+    number = 2
+    while f"{ARCHIVE_TIMESTAMP_FIELD}_{number}" in taken:
+        number += 1
+    return f"{ARCHIVE_TIMESTAMP_FIELD}_{number}"
+
+
+def renew_archive_timestamp(source: Path, target: Path) -> Renewal:
+    """Write ``source`` plus OCSP/CRL data for its last archive time-stamp and a new archive time-stamp to ``target``.
+
+    ``source`` must already be B-LTA, and every signature in it must check out at B-LTA (:func:`check_signature`)
+    with an unexpired last time-stamp, so a changed or lapsed file is never extended. ``source`` is not changed.
+    """
+
+    if source.resolve() == target.resolve():
+        raise SigningError("write the renewed file to a new path; the original is kept as it is")
+    context = _validation_context("B-LTA")
+    timestamper = _timestamper("B-LTA")
+    # pyHanko does not refuse a file whose last time-stamp no longer matches, so check everything first.
+    try:
+        names = signature_names(source)
+        problems = [f"{name}: {problem}" for name in names if (problem := check_signature(source, name, "B-LTA"))]
+    except (OSError, ValueError) as exc:
+        raise SigningError(f"{source.name} cannot be read as a signed PDF ({type(exc).__name__})") from exc
+    if not names:
+        raise SigningError(f"{source.name} has no signature")
+    if problems:
+        raise SigningError(f"{source.name} does not check out, so it is not renewed: {'; '.join(problems)}")
+    with source.open("rb") as handle:
+        reader = PdfFileReader(handle)
+        stamps = reader.embedded_timestamp_signatures
+        if not stamps:
+            raise SigningError(f"{source.name} has no archive time-stamp to renew (sign it at B-LTA first)")
+        expired_before = stamps[-1].signer_cert.not_valid_after
+        if expired_before <= datetime.datetime.now(datetime.UTC):
+            raise SigningError(
+                f"the last archive time-stamp of {source.name} expired on {expired_before:%Y-%m-%d}; it can no longer be renewed"
+            )
+        field_name = _next_field_name(reader)
+        stamper = PdfTimeStamper(timestamper, field_name=field_name)
+        try:
+            output = stamper.update_archival_timestamp_chain(reader, context, in_place=False, output=BytesIO())
+        except SigningError:
+            raise
+        except Exception as exc:  # a TSA or OCSP/CRL server that cannot be reached, a chain that does not validate
+            raise SigningError(f"archive time-stamp renewal did not complete: {type(exc).__name__}: {exc}") from exc
+    target.write_bytes(output.getvalue())
+    expires_now = archive_timestamp_expiry(target)
+    assert expires_now is not None
+    return Renewal(field_name=field_name, expired_before=expired_before, expires_now=expires_now)

@@ -194,3 +194,60 @@ def test_word_guide_says_how_to_add_verification_data():
 
     steps = [step for step in build_word_guide(build_document_ir(sample_request(signatures=SIGNERS))).steps if "Add Verification Information" in step.tool]
     assert len(steps) == 1 and steps[0].target == "ผู้มีอำนาจลงนาม"
+
+
+def test_renewal_adds_a_new_archive_time_stamp(tmp_path, test_ca, monkeypatch):
+    from document_production import cli
+    from document_production.pdf_signing import (
+        archive_timestamp_expiry,
+        renew_archive_timestamp,
+    )
+
+    pdf = _signed(tmp_path, "B-LTA", monkeypatch)
+    original = pdf.read_bytes()
+    renewed = tmp_path / "renewed.pdf"
+    renewal = renew_archive_timestamp(pdf, renewed)
+    assert renewal.field_name == f"{ARCHIVE_TIMESTAMP_FIELD}_2"
+    assert pdf.read_bytes() == original and renewed.read_bytes().startswith(original)
+    with renewed.open("rb") as handle:
+        reader = PdfFileReader(handle)
+        assert [item.field_name for item in reader.embedded_timestamp_signatures] == [ARCHIVE_TIMESTAMP_FIELD, renewal.field_name]
+    assert check_signature(renewed, "signature_2", "B-LTA") is None
+    assert archive_timestamp_expiry(renewed) == renewal.expires_now
+
+    # A second renewal goes on the end of the chain.
+    again = tmp_path / "again.pdf"
+    assert renew_archive_timestamp(renewed, again).field_name == f"{ARCHIVE_TIMESTAMP_FIELD}_3"
+    assert check_signature(again, "signature_2", "B-LTA") is None
+
+    # The CLI renews only when it is due, and checks the signatures afterwards.
+    later = tmp_path / "later.pdf"
+    assert cli.main(["renew-timestamp", "--input", str(again), "--output", str(later), "--if-expires-within", "30"]) == 0
+    assert not later.exists()
+    assert cli.main(["renew-timestamp", "--input", str(again), "--output", str(later), "--if-expires-within", "400"]) == 0
+    assert check_signature(later, "signature_2", "B-LTA") is None
+
+
+def test_renewal_refuses_files_it_cannot_extend(tmp_path, test_ca, monkeypatch):
+    from document_production import cli
+    from document_production.pdf_signing import renew_archive_timestamp
+
+    b_lt = _signed(tmp_path, "B-LT", monkeypatch)
+    with pytest.raises(SigningError, match="no archive time-stamp"):
+        renew_archive_timestamp(b_lt, tmp_path / "out.pdf")
+    assert cli.main(["renew-timestamp", "--input", str(b_lt), "--output", str(tmp_path / "out.pdf")]) == 2
+    b_lta = _signed(tmp_path, "B-LTA", monkeypatch)
+    with pytest.raises(SigningError, match="new path"):
+        renew_archive_timestamp(b_lta, b_lta)
+    # A file changed after its archive time-stamp does not validate, so it is not renewed.
+    # (one byte of the zero padding after the signature, which only the archive time-stamp covers)
+    data = bytearray(b_lta.read_bytes())
+    start = data.index(b"/Contents <")
+    index = data.index(b">", start) - 1
+    assert data[index : index + 1] == b"0"
+    data[index : index + 1] = b"1"
+    tampered = tmp_path / "tampered.pdf"
+    tampered.write_bytes(bytes(data))
+    with pytest.raises(SigningError, match="does not check out"):
+        renew_archive_timestamp(tampered, tmp_path / "out2.pdf")
+    assert not (tmp_path / "out2.pdf").exists()

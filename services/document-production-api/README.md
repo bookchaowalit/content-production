@@ -302,8 +302,29 @@ field with the issuer's certificate:
     certificate has expired or the CA's servers are gone. The service needs
     network access to the CA's OCSP/CRL servers when signing.
   - **B-LTA**: also adds an archive time-stamp (field `archive_timestamp`)
-    over all of that. A later time-stamp can renew it before the time-stamp
-    server's certificate expires; this service does not renew it.
+    over all of that. It keeps the file checkable only while the time-stamp
+    server's certificate is valid (often a few years), so renew it before then
+    (below).
+- Renewing a B-LTA file's archive time-stamp:
+
+  ```bash
+  python -m document_production.cli renew-timestamp --input signed.pdf --output renewed.pdf --if-expires-within 180
+  ```
+
+  - It first checks every signature in the file at B-LTA. A file that changed
+    after signing, or whose last time-stamp has already expired, is refused,
+    since a broken chain cannot be repaired.
+  - Then it adds OCSP/CRL data for the last time-stamp and a new archive
+    time-stamp (`archive_timestamp_2`, `_3`, …) over the whole file, checks the
+    result again and prints JSON with the old and new expiry dates.
+  - It uses the same `…_TSA_URL` and `…_TRUST_ROOTS` settings as signing and
+    needs network access to the TSA and the CA. It does not need the
+    certificate or passphrase.
+  - The input file is never changed. Keep the renewed file in its place once
+    the command exits 0.
+  - With `--if-expires-within DAYS` it renews only when the last time-stamp
+    expires within that many days. Otherwise it prints `not_due` and writes
+    nothing, so it can run from a monthly job over stored files.
 - When signing is asked for but the certificate is missing or will not open,
   the render fails with `PDF signing failed: …`. The message never contains
   the passphrase.
