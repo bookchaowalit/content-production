@@ -1365,13 +1365,17 @@ def ui_select_bar(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
     item_id = _id(spec)
     x, y, w, h = _box(ctx, spec, 0.16)
     segments = max(2, _count(ctx, spec, "segments", 3, cap=6))
-    fill = _paint_param(ctx, spec, "fill", "#FFFFFF", item_id)  # the same paint as the card
+    raw = spec.get("fill", "#FFFFFF")
+    # the pointer joins the bar's bottom edge: a gradient's last stop, as a flat color
+    tip_fill = ctx.solid(raw["stops"][-1]["color"], name="fill") if isinstance(raw, Mapping) and raw.get("stops") \
+        else ctx.solid(raw, name="fill")
     line_color = ctx.solid(spec.get("line_color", "#3A3A3C"), name="line_color")
     nodes = _card(ctx, spec, item_id, x, y, w, h, h * 0.32)
     tip = h * 0.28
     cx = x + w / 2
     tri = [(cx - tip, y + h - 1), (cx + tip, y + h - 1), (cx, y + h + tip)]
-    nodes += _one(_path_node(ctx, f"{item_id}-tip", _polyline(tri, closed=True), tri, fill=fill))
+    nodes += _one(_path_node(ctx, f"{item_id}-tip", _polyline(tri, closed=True), tri, fill=tip_fill,
+                             opacity=ctx.opt_num(spec, "opacity", 1)))
     step = w / segments
     for index in range(segments):
         left = x + step * index

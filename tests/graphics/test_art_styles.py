@@ -252,7 +252,7 @@ def test_interface_cards_take_a_gradient_fill() -> None:
         ir = compile_template(request("promo_sale", "portrait", {"art_style": "ui_gradient"}))
         assert "<linearGradient" in render_svg(ir)
     tip = next(node for node in iter_nodes(list(ir.nodes)) if node.node_id == "art-backdrop-g-2-tip")
-    assert isinstance(tip, ShapeNode) and tip.fill.startswith("paint:")
+    assert isinstance(tip, ShapeNode) and tip.fill == "#DDE8FF"  # the bar's bottom color
 
 def test_ios_core_is_not_picked_by_words_inside_words() -> None:
     assert "ios_core" not in match_art_styles("quick guide for studios and digital marketing")
