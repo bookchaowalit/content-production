@@ -1255,6 +1255,223 @@ def swatches(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
     return nodes
 
 
+# --- phone / desktop interface pieces ("digital / iOS core" look) -------------------------------
+# Generic interface shapes drawn from scratch: rounded cards, windows, a selection menu, folders, a
+# pointer and a dock. They carry no words and no real app icons; faux text is drawn as soft bars.
+
+_LIGHTS = ("#FF6159", "#FFBD2E", "#28C941")  # generic red / amber / green window buttons
+
+
+def _box(ctx: Context, spec: Mapping[str, Any], aspect: float) -> tuple[float, float, float, float]:
+    x, y = ctx.num(spec["x"], name="x"), ctx.num(spec["y"], name="y")
+    width = ctx.num(spec["width"], name="width")
+    height = ctx.num(spec["height"], name="height") if "height" in spec else width * aspect
+    if width <= 0 or height <= 0:
+        raise ThemeError(f"size_invalid:{spec.get('id')}")
+    return x, y, width, height
+
+
+def _rounded(ctx: Context, node_id: str, x: float, y: float, w: float, h: float, r: float, fill: str,
+             *, opacity: float = 1, stroke: str | None = None, stroke_width: float = 0) -> list[Any]:
+    """A rounded rectangle as a path (stays correct when partly off the canvas)."""
+
+    r = max(0.0, min(r, w / 2, h / 2))
+    d = (f"M{_fmt(x + r)} {_fmt(y)} H{_fmt(x + w - r)} A{_fmt(r)} {_fmt(r)} 0 0 1 {_fmt(x + w)} {_fmt(y + r)} "
+         f"V{_fmt(y + h - r)} A{_fmt(r)} {_fmt(r)} 0 0 1 {_fmt(x + w - r)} {_fmt(y + h)} H{_fmt(x + r)} "
+         f"A{_fmt(r)} {_fmt(r)} 0 0 1 {_fmt(x)} {_fmt(y + h - r)} V{_fmt(y + r)} A{_fmt(r)} {_fmt(r)} 0 0 1 "
+         f"{_fmt(x + r)} {_fmt(y)} Z")
+    return _one(_path_node(ctx, node_id, d, [(x, y), (x + w, y + h)], fill=fill, opacity=opacity,
+                           stroke=stroke, stroke_width=stroke_width))
+
+
+def _card(ctx: Context, spec: Mapping[str, Any], item_id: str, x: float, y: float, w: float, h: float,
+          r: float) -> list[Any]:
+    """A soft drop shadow, then the card with a hairline edge."""
+
+    nodes: list[Any] = []
+    shadow = ctx.opt_num(spec, "shadow", 0.16)
+    if shadow > 0:
+        drop = max(2.0, min(w, h) * 0.035)
+        nodes += _rounded(ctx, f"{item_id}-shadow", x + drop * 0.3, y + drop, w, h, r,
+                          ctx.solid(spec.get("shadow_color", "#000000"), name="shadow_color"), opacity=shadow)
+    edge = ctx.color(spec["edge"], name="edge") if spec.get("edge") else None
+    nodes += _rounded(ctx, f"{item_id}-card", x, y, w, h, r, _paint_param(ctx, spec, "fill", "#FFFFFF", item_id),
+                      opacity=ctx.opt_num(spec, "opacity", 1), stroke=edge,
+                      stroke_width=max(1.0, min(w, h) * 0.006) if edge else 0)
+    return nodes
+
+
+def _faux_text(ctx: Context, node_id: str, x: float, y: float, w: float, h: float, color: str,
+               opacity: float = 0.35) -> list[Any]:
+    return _rounded(ctx, node_id, x, y, w, h, h / 2, color, opacity=opacity)
+
+
+def ui_window(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
+    """A desktop window: rounded card, title bar with three buttons, optional faux text ``lines``."""
+
+    item_id = _id(spec)
+    x, y, w, h = _box(ctx, spec, 0.72)
+    unit = min(w, h)
+    bar = unit * 0.1
+    nodes = _card(ctx, spec, item_id, x, y, w, h, unit * 0.05)
+    nodes += _one(_path_node(ctx, f"{item_id}-bar", _polyline([(x, y + bar), (x + w, y + bar)]),
+                             [(x, y + bar), (x + w, y + bar)],
+                             stroke=ctx.solid(spec.get("line_color", "#D1D1D6"), name="line_color"),
+                             stroke_width=max(1.0, unit * 0.005)))
+    if spec.get("buttons", True):
+        r = bar * 0.17
+        for index, color in enumerate(_LIGHTS):
+            cx, cy = x + bar * 0.5 + index * r * 3.2, y + bar / 2
+            nodes += _one(_path_node(ctx, f"{item_id}-btn-{index + 1}", _ellipse_path(cx, cy, r, r),
+                                     [(cx - r, cy - r), (cx + r, cy + r)], fill=color))
+    line_color = ctx.solid(spec.get("line_color", "#C7C7CC"), name="line_color")
+    lines = _count(ctx, spec, "lines", 0, cap=12)
+    if lines:
+        height = unit * 0.035
+        gap = (h - bar) / (lines + 1)
+        for index in range(lines):
+            ly = y + bar + gap * (index + 1) - height / 2
+            lw = w * (0.78 if index % 3 != 2 else 0.5)
+            nodes += _faux_text(ctx, f"{item_id}-line-{index + 1}", x + w * 0.08, ly, lw, height, line_color)
+    return nodes
+
+
+def ui_alert(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
+    """A pop-up card: title and message bars, then two buttons under a divider (accept / ignore)."""
+
+    item_id = _id(spec)
+    x, y, w, h = _box(ctx, spec, 0.46)
+    line_color = ctx.solid(spec.get("line_color", "#C7C7CC"), name="line_color")
+    button = ctx.solid(spec.get("button_color", "#0A84FF"), name="button_color")
+    nodes = _card(ctx, spec, item_id, x, y, w, h, min(w, h) * 0.12)
+    bar_h = h * 0.08
+    nodes += _faux_text(ctx, f"{item_id}-title", x + w * 0.26, y + h * 0.16, w * 0.48, bar_h * 1.2, line_color, 0.7)
+    nodes += _faux_text(ctx, f"{item_id}-message", x + w * 0.18, y + h * 0.36, w * 0.64, bar_h, line_color)
+    split = y + h * 0.62
+    divider = max(1.0, h * 0.012)
+    for node_id, points in ((f"{item_id}-divider", [(x, split), (x + w, split)]),
+                            (f"{item_id}-split", [(x + w / 2, split), (x + w / 2, y + h)])):
+        nodes += _one(_path_node(ctx, node_id, _polyline(points), points, stroke=line_color, stroke_width=divider))
+    for index, left in enumerate((x + w * 0.14, x + w * 0.64)):
+        nodes += _faux_text(ctx, f"{item_id}-button-{index + 1}", left, split + (y + h - split) * 0.4,
+                            w * 0.22, bar_h, button, 0.85)
+    return nodes
+
+
+def ui_select_bar(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
+    """The text-selection menu (copy / select all / more) with its pointer, and optionally a
+    highlighted line of selected text under it with the two blue handles."""
+
+    item_id = _id(spec)
+    x, y, w, h = _box(ctx, spec, 0.16)
+    segments = max(2, _count(ctx, spec, "segments", 3, cap=6))
+    fill = ctx.solid(spec.get("fill", "#FFFFFF"), name="fill")
+    line_color = ctx.solid(spec.get("line_color", "#3A3A3C"), name="line_color")
+    nodes = _card(ctx, spec, item_id, x, y, w, h, h * 0.32)
+    tip = h * 0.28
+    cx = x + w / 2
+    tri = [(cx - tip, y + h - 1), (cx + tip, y + h - 1), (cx, y + h + tip)]
+    nodes += _one(_path_node(ctx, f"{item_id}-tip", _polyline(tri, closed=True), tri, fill=fill))
+    step = w / segments
+    for index in range(segments):
+        left = x + step * index
+        if index:
+            points = [(left, y + h * 0.22), (left, y + h * 0.78)]
+            nodes += _one(_path_node(ctx, f"{item_id}-sep-{index}", _polyline(points), points,
+                                     stroke=ctx.solid(spec.get("separator_color", "#D1D1D6"), name="separator_color"),
+                                     stroke_width=max(1.0, h * 0.03)))
+        nodes += _faux_text(ctx, f"{item_id}-word-{index + 1}", left + step * 0.22, y + h * 0.4, step * 0.56,
+                            h * 0.2, line_color, 0.55)
+    if spec.get("selection", True):
+        color = ctx.solid(spec.get("selection_color", "#0A84FF"), name="selection_color")
+        sy, sh = y + h + tip * 2.2, h * 0.55
+        sx, sw = x + w * 0.06, w * 0.88
+        nodes += _rounded(ctx, f"{item_id}-selection", sx, sy, sw, sh, h * 0.05, color,
+                          opacity=ctx.opt_num(spec, "selection_opacity", 0.25))
+        knob = sh * 0.16
+        for index, (hx, top, ky) in enumerate(((sx, sy - knob * 1.4, sy - knob * 1.4),
+                                                (sx + sw, sy, sy + sh + knob * 1.4))):
+            points = [(hx, top), (hx, top + sh + knob * 1.4)]
+            nodes += _one(_path_node(ctx, f"{item_id}-handle-{index + 1}", _polyline(points), points,
+                                     stroke=color, stroke_width=max(1.5, sh * 0.06)))
+            nodes += _one(_path_node(ctx, f"{item_id}-knob-{index + 1}", _ellipse_path(hx, ky, knob, knob),
+                                     [(hx - knob, ky - knob), (hx + knob, ky + knob)], fill=color))
+    return nodes
+
+
+def ui_notification(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
+    """A lock-screen notification: frosted card, a rounded app tile, two text bars and a time bar."""
+
+    item_id = _id(spec)
+    x, y, w, h = _box(ctx, spec, 0.24)
+    line_color = ctx.solid(spec.get("line_color", "#8E8E93"), name="line_color")
+    nodes = _card(ctx, spec, item_id, x, y, w, h, h * 0.28)
+    tile = h * 0.5
+    nodes += _rounded(ctx, f"{item_id}-tile", x + h * 0.25, y + (h - tile) / 2, tile, tile, tile * 0.24,
+                      _paint_param(ctx, spec, "tile_color", "#34C759", item_id))
+    text_x = x + h * 0.25 + tile + h * 0.2
+    bar = h * 0.11
+    nodes += _faux_text(ctx, f"{item_id}-title", text_x, y + h * 0.3, w * 0.34, bar, line_color, 0.7)
+    nodes += _faux_text(ctx, f"{item_id}-body", text_x, y + h * 0.56, w * 0.5, bar, line_color, 0.4)
+    nodes += _faux_text(ctx, f"{item_id}-time", x + w - h * 0.25 - w * 0.08, y + h * 0.3, w * 0.08, bar, line_color, 0.4)
+    return nodes
+
+
+def ui_folder(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
+    """A desktop folder: back with a tab, a sheet of paper peeking out, a lighter front flap."""
+
+    item_id = _id(spec)
+    x, y, w, h = _box(ctx, spec, 0.78)
+    back = _paint_param(ctx, spec, "fill", "#3D9BFF", item_id)
+    front = _paint_param(ctx, spec, "front", "#6CB4FF", item_id)
+    r = min(w, h) * 0.07
+    tab_h = h * 0.16
+    nodes: list[Any] = []
+    shadow = ctx.opt_num(spec, "shadow", 0.16)
+    if shadow > 0:
+        nodes += _rounded(ctx, f"{item_id}-shadow", x + w * 0.01, y + tab_h * 0.6 + h * 0.04, w, h - tab_h * 0.6, r,
+                          ctx.solid(spec.get("shadow_color", "#000000"), name="shadow_color"), opacity=shadow)
+    nodes += _rounded(ctx, f"{item_id}-tab", x, y, w * 0.42, tab_h * 1.6, r, back)
+    nodes += _rounded(ctx, f"{item_id}-back", x, y + tab_h * 0.6, w, h - tab_h * 0.6, r, back)
+    if spec.get("paper", True):
+        nodes += _rounded(ctx, f"{item_id}-paper", x + w * 0.07, y + tab_h * 1.1, w * 0.86, h * 0.5, r * 0.5,
+                          ctx.solid(spec.get("paper_color", "#FFFFFF"), name="paper_color"))
+    nodes += _rounded(ctx, f"{item_id}-front", x, y + h * 0.3, w, h * 0.7, r, front)
+    return nodes
+
+
+def ui_cursor(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
+    """A mouse pointer arrow (``size`` is its height), white with a dark outline by default."""
+
+    item_id = _id(spec)
+    x, y = ctx.num(spec["x"], name="x"), ctx.num(spec["y"], name="y")
+    s = ctx.num(spec.get("size", "MIN * 0.06"), name="size")
+    shape = [(0, 0), (0, 0.86), (0.22, 0.66), (0.37, 1.0), (0.5, 0.94), (0.35, 0.61), (0.62, 0.61)]
+    points = [(x + px * s, y + py * s) for px, py in shape]
+    return _one(_path_node(ctx, item_id, _polyline(points, closed=True), points,
+                           fill=ctx.solid(spec.get("fill", "#FFFFFF"), name="fill"),
+                           stroke=ctx.solid(spec.get("stroke", "#111111"), name="stroke"),
+                           stroke_width=ctx.opt_num(spec, "stroke_width", max(1.5, s * 0.06))))
+
+
+def ui_dock(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
+    """A dock: a frosted bar holding ``count`` rounded tiles in ``colors`` (generic, not real apps)."""
+
+    item_id = _id(spec)
+    x, y, w, h = _box(ctx, spec, 0.12)
+    count = max(1, _count(ctx, spec, "count", 8, cap=16))
+    colors = list(spec.get("colors") or ["#FF6159", "#FFBD2E", "#28C941", "#0A84FF", "#BF5AF2", "#FF9F0A"])
+    nodes = _card(ctx, {**spec, "fill": spec.get("fill", "#FFFFFF"), "opacity": spec.get("opacity", 0.7)},
+                  item_id, x, y, w, h, h * 0.3)
+    pad = h * 0.16
+    tile = min(h - 2 * pad, (w - pad * (count + 1)) / count)
+    start = x + (w - (tile * count + pad * (count - 1))) / 2
+    for index in range(count):
+        nodes += _rounded(ctx, f"{item_id}-tile-{index + 1}", start + index * (tile + pad), y + (h - tile) / 2,
+                          tile, tile, tile * 0.24, ctx.solid(colors[index % len(colors)], name="color"))
+    return nodes
+
+
 MOTIFS: dict[str, Motif] = {
     "rect": rect,
     "ellipse": ellipse,
@@ -1294,6 +1511,13 @@ MOTIFS: dict[str, Motif] = {
     "swoosh": swoosh,
     "brush_stroke": brush_stroke,
     "swatches": swatches,
+    "ui_window": ui_window,
+    "ui_alert": ui_alert,
+    "ui_select_bar": ui_select_bar,
+    "ui_notification": ui_notification,
+    "ui_folder": ui_folder,
+    "ui_cursor": ui_cursor,
+    "ui_dock": ui_dock,
 }
 
 # Motifs that only decorate (no text, no photos): what art style packs may use.

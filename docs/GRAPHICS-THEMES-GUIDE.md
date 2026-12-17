@@ -193,9 +193,10 @@ book-production graphics edit-shadow \
 book-production graphics styles
 ```
 
-มีให้ 18 แบบ: `retro` (ยุค 70), `minimal`, `jazz`, `dystopia`, `vaporwave`, `art_deco`, `grunge`,
+มีให้ 19 แบบ: `retro` (ยุค 70), `minimal`, `jazz`, `dystopia`, `vaporwave`, `art_deco`, `grunge`,
 `swiss`, `memphis`, `y2k`, `pop_art`, `noir`, `cyberpunk`, `risograph`, `luxury`, `kawaii`,
-`handmade`, `arcade_8bit`
+`handmade`, `arcade_8bit`, `ios_core` (แนว digital / iOS core ตามเทรนด์ไอจี: หน้าต่าง ป๊อปอัพ
+แถบ copy/select โฟลเดอร์ การ์ดแจ้งเตือน และลูกศรเมาส์ วาดขึ้นเองทั้งหมด ไม่มีตัวหนังสือและไม่ใช้ไอคอนจริง)
 
 art style หนึ่งชุดเปลี่ยน:
 
@@ -612,6 +613,13 @@ AI art director (shadow) ได้ 9/10 งานใน held-out คะแนน
 | `barcode` | บาร์โค้ดตกแต่ง | `x y width height color` |
 | `vignette` | ขอบมืด | `color strength` |
 | `torn_edge` | แถบกระดาษฉีก | `y height side amplitude fill` |
+| `ui_window` | หน้าต่างโปรแกรม: แถบหัว ปุ่มสามสี บรรทัดข้อความจำลอง | `x y width height lines fill edge shadow` |
+| `ui_alert` | กล่องป๊อปอัพ (หัวข้อ ข้อความ สองปุ่ม) | `x y width height button_color shadow` |
+| `ui_select_bar` | แถบ copy / select all พร้อมแถบไฮไลต์และหมุดสองข้าง | `x y width height segments selection selection_color` |
+| `ui_notification` | การ์ดแจ้งเตือนหน้าล็อก | `x y width height tile_color edge` |
+| `ui_folder` | โฟลเดอร์ (ตัวหลัง กระดาษ ฝาหน้า) | `x y width height fill front paper` |
+| `ui_cursor` | ลูกศรเมาส์ | `x y size fill stroke` |
+| `ui_dock` | แถบ dock พร้อมช่องไอคอนสี (ไม่ใช่แอปจริง) | `x y width height count colors` |
 
 ฟอนต์ใน `font`: `request` (ฟอนต์ของงาน), `builtin:sans`, `builtin:display` (Anton),
 `builtin:thai` (Sarabun), `builtin:serif` (Playfair Display), `builtin:mono` (Space Mono),
