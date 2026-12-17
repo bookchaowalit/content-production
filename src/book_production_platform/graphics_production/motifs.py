@@ -1406,14 +1406,18 @@ def ui_notification(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
     x, y, w, h = _box(ctx, spec, 0.24)
     line_color = ctx.solid(spec.get("line_color", "#8E8E93"), name="line_color")
     nodes = _card(ctx, spec, item_id, x, y, w, h, h * 0.28)
-    tile = h * 0.5
-    nodes += _rounded(ctx, f"{item_id}-tile", x + h * 0.25, y + (h - tile) / 2, tile, tile, tile * 0.24,
+    pad = min(h * 0.25, w * 0.06)
+    tile = min(h * 0.5, w * 0.2)
+    nodes += _rounded(ctx, f"{item_id}-tile", x + pad, y + (h - tile) / 2, tile, tile, tile * 0.24,
                       _paint_param(ctx, spec, "tile_color", "#34C759", item_id))
-    text_x = x + h * 0.25 + tile + h * 0.2
-    bar = h * 0.11
-    nodes += _faux_text(ctx, f"{item_id}-title", text_x, y + h * 0.3, w * 0.34, bar, line_color, 0.7)
-    nodes += _faux_text(ctx, f"{item_id}-body", text_x, y + h * 0.56, w * 0.5, bar, line_color, 0.4)
-    nodes += _faux_text(ctx, f"{item_id}-time", x + w - h * 0.25 - w * 0.08, y + h * 0.3, w * 0.08, bar, line_color, 0.4)
+    text_x = x + pad + tile + pad
+    room = x + w - pad - text_x  # the text bars stay inside the card whatever its shape
+    if room <= 0:
+        return nodes
+    bar = min(h * 0.11, room * 0.2)
+    nodes += _faux_text(ctx, f"{item_id}-title", text_x, y + h * 0.3, room * 0.55, bar, line_color, 0.7)
+    nodes += _faux_text(ctx, f"{item_id}-body", text_x, y + h * 0.56, room * 0.85, bar, line_color, 0.4)
+    nodes += _faux_text(ctx, f"{item_id}-time", text_x + room * 0.82, y + h * 0.3, room * 0.18, bar, line_color, 0.4)
     return nodes
 
 
@@ -1463,8 +1467,10 @@ def ui_dock(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
     colors = list(spec.get("colors") or ["#FF6159", "#FFBD2E", "#28C941", "#0A84FF", "#BF5AF2", "#FF9F0A"])
     nodes = _card(ctx, {**spec, "fill": spec.get("fill", "#FFFFFF"), "opacity": spec.get("opacity", 0.7)},
                   item_id, x, y, w, h, h * 0.3)
-    pad = h * 0.16
+    pad = min(h * 0.16, w / (count * 5))  # a narrow dock keeps tiles by shrinking the gaps
     tile = min(h - 2 * pad, (w - pad * (count + 1)) / count)
+    if tile <= 0:
+        return nodes
     start = x + (w - (tile * count + pad * (count - 1))) / 2
     for index in range(count):
         nodes += _rounded(ctx, f"{item_id}-tile-{index + 1}", start + index * (tile + pad), y + (h - tile) / 2,

@@ -226,6 +226,26 @@ def test_every_interface_motif_compiles_and_renders(variant: str) -> None:
     assert f"{prefix}piece-6-tile-8" in svg  # the dock's default eight tiles
 
 
+def test_interface_pieces_stay_inside_their_own_box() -> None:
+    items = [
+        {"motif": "ui_notification", "id": "square", "x": 100, "y": 100, "width": 300, "height": 300},
+        {"motif": "ui_dock", "id": "narrow", "x": 100, "y": 500, "width": 200, "height": 150, "count": 8},
+    ]
+    style = parse_art_style(style_json(style_id="ui_box", backdrop=items))
+    with candidate_style(style):
+        ir = compile_template(request("promo_sale", "portrait", {"art_style": "ui_box"}))
+    nodes = {node.node_id.removeprefix("art-backdrop-"): node for node in iter_nodes(list(ir.nodes))}
+    for name in ("square-title", "square-body", "square-time", "square-tile"):
+        node = nodes[name]
+        assert 100 <= node.x and node.x + node.width <= 400, name
+    tiles = [node for key, node in nodes.items() if key.startswith("narrow-tile-")]
+    assert len(tiles) == 8
+    assert all(node.width > 0 and 100 <= node.x and node.x + node.width <= 300 for node in tiles)
+
+
+def test_ios_core_is_not_picked_by_words_inside_words() -> None:
+    assert "ios_core" not in match_art_styles("quick guide for studios and digital marketing")
+
 def test_interface_motif_needs_a_positive_size() -> None:
     style = parse_art_style(style_json(style_id="ui_bad", backdrop=[
         {"motif": "ui_alert", "id": "bad", "x": 0, "y": 0, "width": 0}]))
