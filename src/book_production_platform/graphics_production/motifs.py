@@ -1271,6 +1271,21 @@ def _box(ctx: Context, spec: Mapping[str, Any], aspect: float) -> tuple[float, f
     return x, y, width, height
 
 
+def _place(ctx: Context, spec: Mapping[str, Any], x: float, y: float, w: float, h: float) -> tuple[float, float] | None:
+    """Where an interface piece goes when an art style keeps decoration off the text: its own
+    spot, else mirrored across the canvas (sideways, up/down, both); None when every spot
+    touches text. Without text boxes to avoid (a plain theme), or with ``avoid_text: false``,
+    it stays where it was put."""
+
+    if not ctx.avoid_boxes or not spec.get("avoid_text", True):
+        return x, y
+    width, height = ctx.width, ctx.height
+    for cx, cy in ((x, y), (width - x - w, y), (x, height - y - h), (width - x - w, height - y - h)):
+        if not any(cx < x1 and cx + w > x0 and cy < y1 and cy + h > y0 for x0, y0, x1, y1 in ctx.avoid_boxes):
+            return cx, cy
+    return None
+
+
 def _rounded(ctx: Context, node_id: str, x: float, y: float, w: float, h: float, r: float, fill: str,
              *, opacity: float = 1, stroke: str | None = None, stroke_width: float = 0) -> list[Any]:
     """A rounded rectangle as a path (stays correct when partly off the canvas)."""
@@ -1311,6 +1326,10 @@ def ui_window(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
 
     item_id = _id(spec)
     x, y, w, h = _box(ctx, spec, 0.72)
+    spot = _place(ctx, spec, x, y, w, h)
+    if spot is None:
+        return []
+    x, y = spot
     unit = min(w, h)
     bar = unit * 0.1
     nodes = _card(ctx, spec, item_id, x, y, w, h, unit * 0.05)
@@ -1341,6 +1360,10 @@ def ui_alert(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
 
     item_id = _id(spec)
     x, y, w, h = _box(ctx, spec, 0.46)
+    spot = _place(ctx, spec, x, y, w, h)
+    if spot is None:
+        return []
+    x, y = spot
     line_color = ctx.solid(spec.get("line_color", "#C7C7CC"), name="line_color")
     button = ctx.solid(spec.get("button_color", "#0A84FF"), name="button_color")
     nodes = _card(ctx, spec, item_id, x, y, w, h, min(w, h) * 0.12)
@@ -1364,6 +1387,11 @@ def ui_select_bar(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
 
     item_id = _id(spec)
     x, y, w, h = _box(ctx, spec, 0.16)
+    # its full height: the menu and its pointer (1.28 h), and the selection with its handles (2.38 h)
+    spot = _place(ctx, spec, x, y, w, h * (2.4 if spec.get("selection", True) else 1.3))
+    if spot is None:
+        return []
+    x, y = spot
     segments = max(2, _count(ctx, spec, "segments", 3, cap=6))
     raw = spec.get("fill", "#FFFFFF")
     # the pointer joins the bar's bottom edge: a gradient's last stop, as a flat color
@@ -1408,6 +1436,10 @@ def ui_notification(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
 
     item_id = _id(spec)
     x, y, w, h = _box(ctx, spec, 0.24)
+    spot = _place(ctx, spec, x, y, w, h)
+    if spot is None:
+        return []
+    x, y = spot
     line_color = ctx.solid(spec.get("line_color", "#8E8E93"), name="line_color")
     nodes = _card(ctx, spec, item_id, x, y, w, h, h * 0.28)
     pad = min(h * 0.25, w * 0.06)
@@ -1430,6 +1462,10 @@ def ui_folder(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
 
     item_id = _id(spec)
     x, y, w, h = _box(ctx, spec, 0.78)
+    spot = _place(ctx, spec, x, y, w, h)
+    if spot is None:
+        return []
+    x, y = spot
     back = _paint_param(ctx, spec, "fill", "#3D9BFF", item_id)
     front = _paint_param(ctx, spec, "front", "#6CB4FF", item_id)
     r = min(w, h) * 0.07
@@ -1454,6 +1490,10 @@ def ui_cursor(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
     item_id = _id(spec)
     x, y = ctx.num(spec["x"], name="x"), ctx.num(spec["y"], name="y")
     s = ctx.num(spec.get("size", "MIN * 0.06"), name="size")
+    spot = _place(ctx, spec, x, y, s * 0.62, s)
+    if spot is None:
+        return []
+    x, y = spot
     shape = [(0, 0), (0, 0.86), (0.22, 0.66), (0.37, 1.0), (0.5, 0.94), (0.35, 0.61), (0.62, 0.61)]
     points = [(x + px * s, y + py * s) for px, py in shape]
     return _one(_path_node(ctx, item_id, _polyline(points, closed=True), points,
@@ -1467,6 +1507,10 @@ def ui_dock(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
 
     item_id = _id(spec)
     x, y, w, h = _box(ctx, spec, 0.12)
+    spot = _place(ctx, spec, x, y, w, h)
+    if spot is None:
+        return []
+    x, y = spot
     count = max(1, _count(ctx, spec, "count", 8, cap=16))
     colors = list(spec.get("colors") or ["#FF6159", "#FFBD2E", "#28C941", "#0A84FF", "#BF5AF2", "#FF9F0A"])
     nodes = _card(ctx, {**spec, "fill": spec.get("fill", "#FFFFFF"), "opacity": spec.get("opacity", 0.7)},

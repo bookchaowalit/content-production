@@ -197,22 +197,26 @@ UI_MOTIFS = ("ui_window", "ui_alert", "ui_select_bar", "ui_notification", "ui_fo
 
 
 def test_ios_core_draws_interface_pieces_without_words() -> None:
-    ir = compile_template(request("promo_sale", "portrait", {"art_style": "ios_core"}))
-    backdrop = next(group for group in ir.nodes if isinstance(group, GroupNode) and group.node_id == "ArtBackdrop")
-    ids = [node.node_id for node in iter_nodes([backdrop])]
-    for piece in ("window-btn-1", "select-tip", "select-knob-2", "folder-front", "notify-tile", "pointer"):
-        assert f"art-backdrop-{piece}" in ids
-    assert not [node for node in iter_nodes([backdrop]) if isinstance(node, TextNode)]
+    drawn: set[str] = set()
+    for variant in ("square", "portrait", "story"):
+        ir = compile_template(request("promo_sale", variant, {"art_style": "ios_core"}))
+        backdrop = next(group for group in ir.nodes if isinstance(group, GroupNode) and group.node_id == "ArtBackdrop")
+        ids = [node.node_id for node in iter_nodes([backdrop])]
+        drawn |= {piece for piece in ("window-btn-1", "select-tip", "select-knob-2", "folder-front", "notify-tile",
+                                      "pointer") if f"art-backdrop-{piece}" in ids}  # fmt: skip
+        assert not [node for node in iter_nodes([backdrop]) if isinstance(node, TextNode)]
+    # promo_sale fills most of the canvas with text: pieces that would touch it are left out
+    assert len(drawn) >= 2
     assert match_art_styles("โพสต์แนว ios core สไตล์เจนซี")[0] == "ios_core"
 
 
 @pytest.mark.parametrize("variant", ["square", "portrait", "story"])
 def test_every_interface_motif_compiles_and_renders(variant: str) -> None:
     items = [{"motif": motif, "id": f"piece-{index}", "x": "W * 0.1", "y": f"H * {0.1 + index * 0.11:.2f}",
-              "width": "W * 0.4"} for index, motif in enumerate(UI_MOTIFS)]
-    items[5] = {"motif": "ui_cursor", "id": "piece-5", "x": "W * 0.8", "y": "H * 0.1"}  # sized by `size`
+              "width": "W * 0.4", "avoid_text": False} for index, motif in enumerate(UI_MOTIFS)]
+    items[5] = {"motif": "ui_cursor", "id": "piece-5", "x": "W * 0.8", "y": "H * 0.1", "avoid_text": False}
     items.append({"motif": "ui_window", "id": "bleed", "x": "W * 0.8", "y": "H * -0.05", "width": "W * 0.5",
-                  "height": "H * 0.2", "lines": 4})  # partly off the canvas: clamped, not rejected
+                  "height": "H * 0.2", "lines": 4, "avoid_text": False})  # partly off the canvas: clamped
     style = parse_art_style(style_json(style_id="ui_test", backdrop=items))
     with candidate_style(style):
         ir = compile_template(request("promo_sale", variant, {"art_style": "ui_test"}))
@@ -228,8 +232,10 @@ def test_every_interface_motif_compiles_and_renders(variant: str) -> None:
 
 def test_interface_pieces_stay_inside_their_own_box() -> None:
     items = [
-        {"motif": "ui_notification", "id": "square", "x": 100, "y": 100, "width": 300, "height": 300},
-        {"motif": "ui_dock", "id": "narrow", "x": 100, "y": 500, "width": 200, "height": 150, "count": 8},
+        {"motif": "ui_notification", "id": "square", "x": 100, "y": 100, "width": 300, "height": 300,
+         "avoid_text": False},
+        {"motif": "ui_dock", "id": "narrow", "x": 100, "y": 500, "width": 200, "height": 150, "count": 8,
+         "avoid_text": False},
     ]
     style = parse_art_style(style_json(style_id="ui_box", backdrop=items))
     with candidate_style(style):
@@ -245,7 +251,8 @@ def test_interface_pieces_stay_inside_their_own_box() -> None:
 
 def test_interface_cards_take_a_gradient_fill() -> None:
     gradient = {"type": "linear", "stops": [{"offset": 0, "color": "#FFFFFF"}, {"offset": 1, "color": "#DDE8FF"}]}
-    items = [{"motif": motif, "id": f"g-{index}", "x": 100, "y": 100 + index * 120, "width": 400, "fill": gradient}
+    items = [{"motif": motif, "id": f"g-{index}", "x": 100, "y": 100 + index * 120, "width": 400, "fill": gradient,
+              "avoid_text": False}
              for index, motif in enumerate(("ui_window", "ui_alert", "ui_select_bar", "ui_notification", "ui_dock"))]
     style = parse_art_style(style_json(style_id="ui_gradient", backdrop=items))
     with candidate_style(style):
@@ -253,6 +260,20 @@ def test_interface_cards_take_a_gradient_fill() -> None:
         assert "<linearGradient" in render_svg(ir)
     tip = next(node for node in iter_nodes(list(ir.nodes)) if node.node_id == "art-backdrop-g-2-tip")
     assert isinstance(tip, ShapeNode) and tip.fill == "#DDE8FF"  # the bar's bottom color
+
+@pytest.mark.parametrize("variant", ["square", "portrait", "story"])
+def test_ios_core_pieces_stay_off_the_text(variant: str) -> None:
+    for seed_theme in ("promo_sale", "announcement", "bold_editorial", "quote_card"):
+        ir = compile_template(request(seed_theme, variant, {"art_style": "ios_core"}))
+        nodes = list(iter_nodes(list(ir.nodes)))
+        texts = [(n.x, n.y, n.x + n.width, n.y + n.height) for n in nodes if isinstance(n, TextNode)]
+        pieces = [n for n in nodes if n.node_id.startswith("art-backdrop-")
+                  and not n.node_id.startswith(("art-backdrop-sparkle", "art-backdrop-bg"))
+                  and not n.node_id.endswith("-shadow")]
+        for piece in pieces:
+            for x0, y0, x1, y1 in texts:
+                assert not (piece.x < x1 and piece.x + piece.width > x0 and piece.y < y1 and piece.y + piece.height > y0), (
+                    seed_theme, piece.node_id)
 
 def test_ios_core_is_not_picked_by_words_inside_words() -> None:
     assert "ios_core" not in match_art_styles("quick guide for studios and digital marketing")
