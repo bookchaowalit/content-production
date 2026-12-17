@@ -1,0 +1,113 @@
+{
+  "schema_version": "graphic-art-style.v1",
+  "style_id": "ios_core",
+  "title": "Digital / iOS core",
+  "description": "Phone and desktop interface pieces as decoration: windows, pop-ups, the copy/select menu, notifications, folders and a pointer, on warm off-white with system blue and pink.",
+  "evidence": [
+    "ios core",
+    "digital core",
+    "iphone",
+    "interface",
+    "airdrop",
+    "genz",
+    "เจนซี",
+    "ไอโฟน",
+    "หน้าจอมือถือ",
+    "ป๊อปอัพ",
+    "โฟลเดอร์",
+    "ตามเทรนด์ไอจี",
+    "instagram aesthetic",
+    "content creator"
+  ],
+  "colors": {
+    "bg": "#F4F1EC",
+    "bg2": "#E8E3DA",
+    "surface": "#FFFFFF",
+    "ink": "#1D1D1F",
+    "accent": "#0A6CDB",
+    "accent2": "#D6337A",
+    "highlight": "#B9D7FF",
+    "on_accent": "#FFFFFF",
+    "muted": "#8E8E93"
+  },
+  "fonts": {
+    "display": "builtin:poppins",
+    "body": "builtin:prompt",
+    "label": "builtin:script"
+  },
+  "text": {
+    "display_weight": "black",
+    "display_letter_spacing": -0.02
+  },
+  "hide_decor": false,
+  "decor_opacity": 1,
+  "backdrop": [
+    {
+      "motif": "ui_window",
+      "id": "window",
+      "x": "W * 0.62",
+      "y": "H * 0.04",
+      "width": "W * 0.44",
+      "height": "H * 0.24",
+      "lines": 3,
+      "edge": "#D1D1D6",
+      "shadow": 0.12
+    },
+    {
+      "motif": "ui_select_bar",
+      "id": "select",
+      "x": "W * 0.05",
+      "y": "H * 0.05",
+      "width": "W * 0.36",
+      "height": "H * 0.045",
+      "selection_color": "role.accent",
+      "shadow": 0.12
+    },
+    {
+      "motif": "ui_folder",
+      "id": "folder",
+      "x": "W * -0.04",
+      "y": "H * 0.82",
+      "width": "W * 0.22",
+      "fill": "role.accent",
+      "front": "#5AA2F5",
+      "shadow": 0.14
+    },
+    {
+      "motif": "ui_notification",
+      "id": "notify",
+      "x": "W * 0.56",
+      "y": "H * 0.87",
+      "width": "W * 0.42",
+      "height": "H * 0.085",
+      "tile_color": "role.accent2",
+      "edge": "#E5E5EA",
+      "shadow": 0.1
+    },
+    {
+      "motif": "ui_cursor",
+      "id": "pointer",
+      "x": "W * 0.9",
+      "y": "H * 0.2",
+      "size": "MIN * 0.07"
+    },
+    {
+      "motif": "starfield",
+      "id": "sparkle",
+      "count": 0,
+      "sparkles": 4,
+      "sparkle_size": "MIN * 0.018",
+      "color": "role.accent2"
+    }
+  ],
+  "overlay": [],
+  "photo": {
+    "filter": "none",
+    "saturation": 1.05,
+    "mask": "rounded",
+    "corner_radius": 0.06,
+    "outline_width": 10,
+    "outline_color": "role.surface",
+    "shadow": 0.5
+  }
+}

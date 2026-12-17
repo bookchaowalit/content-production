@@ -193,6 +193,77 @@ def test_library_styles_load_and_cannot_replace_builtins(tmp_path: Path, monkeyp
         save_to_library(parse_art_style({**style_json(), "style_id": "jazz"}))
 
 
+UI_MOTIFS = ("ui_window", "ui_alert", "ui_select_bar", "ui_notification", "ui_folder", "ui_cursor", "ui_dock")
+
+
+def test_ios_core_draws_interface_pieces_without_words() -> None:
+    ir = compile_template(request("promo_sale", "portrait", {"art_style": "ios_core"}))
+    backdrop = next(group for group in ir.nodes if isinstance(group, GroupNode) and group.node_id == "ArtBackdrop")
+    ids = [node.node_id for node in iter_nodes([backdrop])]
+    for piece in ("window-btn-1", "select-tip", "select-knob-2", "folder-front", "notify-tile", "pointer"):
+        assert f"art-backdrop-{piece}" in ids
+    assert not [node for node in iter_nodes([backdrop]) if isinstance(node, TextNode)]
+    assert match_art_styles("โพสต์แนว ios core สไตล์เจนซี")[0] == "ios_core"
+
+
+@pytest.mark.parametrize("variant", ["square", "portrait", "story"])
+def test_every_interface_motif_compiles_and_renders(variant: str) -> None:
+    items = [{"motif": motif, "id": f"piece-{index}", "x": "W * 0.1", "y": f"H * {0.1 + index * 0.11:.2f}",
+              "width": "W * 0.4"} for index, motif in enumerate(UI_MOTIFS)]
+    items[5] = {"motif": "ui_cursor", "id": "piece-5", "x": "W * 0.8", "y": "H * 0.1"}  # sized by `size`
+    items.append({"motif": "ui_window", "id": "bleed", "x": "W * 0.8", "y": "H * -0.05", "width": "W * 0.5",
+                  "height": "H * 0.2", "lines": 4})  # partly off the canvas: clamped, not rejected
+    style = parse_art_style(style_json(style_id="ui_test", backdrop=items))
+    with candidate_style(style):
+        ir = compile_template(request("promo_sale", variant, {"art_style": "ui_test"}))
+        svg = render_svg(ir)
+    prefix = "art-backdrop-"
+    shapes = [node for node in iter_nodes(list(ir.nodes)) if node.node_id.startswith((f"{prefix}piece-", f"{prefix}bleed"))]
+    drawn = {"-".join(node.node_id.removeprefix(prefix).split("-")[:2]) for node in shapes}
+    assert drawn >= {f"piece-{index}" for index in range(len(UI_MOTIFS))}
+    assert all(isinstance(node, ShapeNode) for node in shapes)
+    assert all(0 <= node.x <= ir.canvas.width and 0 <= node.y <= ir.canvas.height for node in shapes)
+    assert f"{prefix}piece-6-tile-8" in svg  # the dock's default eight tiles
+
+
+def test_interface_pieces_stay_inside_their_own_box() -> None:
+    items = [
+        {"motif": "ui_notification", "id": "square", "x": 100, "y": 100, "width": 300, "height": 300},
+        {"motif": "ui_dock", "id": "narrow", "x": 100, "y": 500, "width": 200, "height": 150, "count": 8},
+    ]
+    style = parse_art_style(style_json(style_id="ui_box", backdrop=items))
+    with candidate_style(style):
+        ir = compile_template(request("promo_sale", "portrait", {"art_style": "ui_box"}))
+    nodes = {node.node_id.removeprefix("art-backdrop-"): node for node in iter_nodes(list(ir.nodes))}
+    for name in ("square-title", "square-body", "square-time", "square-tile"):
+        node = nodes[name]
+        assert 100 <= node.x and node.x + node.width <= 400, name
+    tiles = [node for key, node in nodes.items() if key.startswith("narrow-tile-")]
+    assert len(tiles) == 8
+    assert all(node.width > 0 and 100 <= node.x and node.x + node.width <= 300 for node in tiles)
+
+
+def test_interface_cards_take_a_gradient_fill() -> None:
+    gradient = {"type": "linear", "stops": [{"offset": 0, "color": "#FFFFFF"}, {"offset": 1, "color": "#DDE8FF"}]}
+    items = [{"motif": motif, "id": f"g-{index}", "x": 100, "y": 100 + index * 120, "width": 400, "fill": gradient}
+             for index, motif in enumerate(("ui_window", "ui_alert", "ui_select_bar", "ui_notification", "ui_dock"))]
+    style = parse_art_style(style_json(style_id="ui_gradient", backdrop=items))
+    with candidate_style(style):
+        ir = compile_template(request("promo_sale", "portrait", {"art_style": "ui_gradient"}))
+        assert "<linearGradient" in render_svg(ir)
+    tip = next(node for node in iter_nodes(list(ir.nodes)) if node.node_id == "art-backdrop-g-2-tip")
+    assert isinstance(tip, ShapeNode) and tip.fill == "#DDE8FF"  # the bar's bottom color
+
+def test_ios_core_is_not_picked_by_words_inside_words() -> None:
+    assert "ios_core" not in match_art_styles("quick guide for studios and digital marketing")
+
+def test_interface_motif_needs_a_positive_size() -> None:
+    style = parse_art_style(style_json(style_id="ui_bad", backdrop=[
+        {"motif": "ui_alert", "id": "bad", "x": 0, "y": 0, "width": 0}]))
+    with candidate_style(style), pytest.raises(ValueError, match="size_invalid"):
+        compile_template(request("promo_sale", design={"art_style": "ui_bad"}))
+
+
 def test_candidate_style_resolves_only_inside_its_context() -> None:
     style = parse_art_style(style_json(style_id="only_here"))
     with candidate_style(style):
