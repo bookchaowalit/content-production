@@ -1387,7 +1387,8 @@ def ui_select_bar(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
 
     item_id = _id(spec)
     x, y, w, h = _box(ctx, spec, 0.16)
-    spot = _place(ctx, spec, x, y, w, h * 2.35)
+    # its full height: the menu and its pointer (1.28 h), and the selection with its handles (2.38 h)
+    spot = _place(ctx, spec, x, y, w, h * (2.4 if spec.get("selection", True) else 1.3))
     if spot is None:
         return []
     x, y = spot
