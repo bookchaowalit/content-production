@@ -1365,7 +1365,7 @@ def ui_select_bar(ctx: Context, spec: Mapping[str, Any]) -> list[Any]:
     item_id = _id(spec)
     x, y, w, h = _box(ctx, spec, 0.16)
     segments = max(2, _count(ctx, spec, "segments", 3, cap=6))
-    fill = ctx.solid(spec.get("fill", "#FFFFFF"), name="fill")
+    fill = _paint_param(ctx, spec, "fill", "#FFFFFF", item_id)  # the same paint as the card
     line_color = ctx.solid(spec.get("line_color", "#3A3A3C"), name="line_color")
     nodes = _card(ctx, spec, item_id, x, y, w, h, h * 0.32)
     tip = h * 0.28

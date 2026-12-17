@@ -243,6 +243,17 @@ def test_interface_pieces_stay_inside_their_own_box() -> None:
     assert all(node.width > 0 and 100 <= node.x and node.x + node.width <= 300 for node in tiles)
 
 
+def test_interface_cards_take_a_gradient_fill() -> None:
+    gradient = {"type": "linear", "stops": [{"offset": 0, "color": "#FFFFFF"}, {"offset": 1, "color": "#DDE8FF"}]}
+    items = [{"motif": motif, "id": f"g-{index}", "x": 100, "y": 100 + index * 120, "width": 400, "fill": gradient}
+             for index, motif in enumerate(("ui_window", "ui_alert", "ui_select_bar", "ui_notification", "ui_dock"))]
+    style = parse_art_style(style_json(style_id="ui_gradient", backdrop=items))
+    with candidate_style(style):
+        ir = compile_template(request("promo_sale", "portrait", {"art_style": "ui_gradient"}))
+        assert "<linearGradient" in render_svg(ir)
+    tip = next(node for node in iter_nodes(list(ir.nodes)) if node.node_id == "art-backdrop-g-2-tip")
+    assert isinstance(tip, ShapeNode) and tip.fill.startswith("paint:")
+
 def test_ios_core_is_not_picked_by_words_inside_words() -> None:
     assert "ios_core" not in match_art_styles("quick guide for studios and digital marketing")
 
