@@ -343,8 +343,9 @@ def _serve_with_fake_adapter(hub: Hub, runner: Any) -> tuple[str, Callable[[], N
 def _await_job(base: str, job_id: str) -> dict[str, Any]:
     job: dict[str, Any] = {}
     for _ in range(200):
-        code, job, _ = _get(f"{base}/api/v1/jobs/{job_id}")
-        assert code == 200
+        code, body, _ = _get(f"{base}/api/v1/jobs/{job_id}")
+        assert code == 200 and isinstance(body, dict)
+        job = body
         if job["status"] in ("completed", "failed"):
             return job
         time.sleep(0.05)
