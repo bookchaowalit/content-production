@@ -118,6 +118,15 @@ def test_the_defaults_are_the_closed_ones(gateway: Gateway) -> None:
     assert plan.skipped == {"fal-flux-lora": "disabled"}
 
 
+def test_a_local_gateway_is_called_without_the_proxy(gateway: Gateway, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")  # nobody answers there
+    gateway.body = answer()
+    client(gateway).plan("image_generation")
+    assert len(gateway.seen) == 1
+
+
 def test_a_choice_says_how_to_run_it(gateway: Gateway) -> None:
     gateway.body = answer(LOCAL, alternatives=[IMAGE])
     plan = client(gateway).plan(

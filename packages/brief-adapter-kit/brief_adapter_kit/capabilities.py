@@ -221,8 +221,10 @@ class CapabilityClient:
             method="POST",
             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"},
         )
+        # A plain-http call stays on this machine: a proxy would read the token.
+        direct = [urllib.request.ProxyHandler({})] if self._endpoint.startswith("http:") else []
         try:
-            with urllib.request.build_opener(_NoRedirect).open(call, timeout=self._timeout) as response:
+            with urllib.request.build_opener(*direct, _NoRedirect).open(call, timeout=self._timeout) as response:
                 body = response.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as exc:
             exc.close()
