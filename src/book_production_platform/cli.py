@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from book_production_platform.ai_cli import main as ai_main
 from book_production_platform.audio_production.cli import main as audio_main
 from book_production_platform.bim_production.cli import main as bim_main
 from book_production_platform.cad_production.cli import main as cad_main
@@ -59,6 +60,8 @@ def _parser() -> argparse.ArgumentParser:
     bim.add_argument("bim_args", nargs=argparse.REMAINDER)
     pipeline = groups.add_parser("pipeline", help="Cross-product pipeline operations")
     pipeline.add_argument("pipeline_args", nargs=argparse.REMAINDER)
+    ai = groups.add_parser("ai", help="ask the AI Gateway which model may do a task; runs nothing")
+    ai.add_argument("ai_args", nargs=argparse.REMAINDER)
     doctor = groups.add_parser(
         "doctor", help="report local runtimes and per-product readiness"
     )
@@ -79,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.family == "doctor":
         return run_doctor(args.format, probe=args.probe)
+    if args.family == "ai":
+        return ai_main(args.ai_args)
     if args.family == "data":
         return data_main(args.data_args)
     if args.family == "game":
