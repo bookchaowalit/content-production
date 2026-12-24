@@ -16,6 +16,7 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import pytest
+
 from book_production_platform.brief_adapter_kit import CapabilityClient
 from book_production_platform.cli import main
 

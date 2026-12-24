@@ -39,7 +39,8 @@ book-production ai plan text_generation --policy balanced --max-usd 0.05 --priva
 
 It prints the option, its price and why the others were skipped, and starts nothing. Without options it
 names local models only, for private data and no money. It reads a token with the scope `api:read` from
-`AI_GATEWAY_API_READ_TOKEN`. In code: `CapabilityClient` in `brief_adapter_kit`.
+`AI_GATEWAY_API_READ_TOKEN`; a gateway model shows up as skipped for `scope` when that token may not run it.
+In code: `CapabilityClient` in `brief_adapter_kit`.
 
 The answer is advice about the model. A live call still needs the provider config with the owner's
 price card, caps and approval; a plan never replaces them.

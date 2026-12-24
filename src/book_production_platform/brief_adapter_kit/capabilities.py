@@ -9,6 +9,7 @@ the caller; error bodies are never returned or logged.
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import math
@@ -29,8 +30,8 @@ MAX_RESPONSE_BYTES = 1_000_000
 Policy = Literal["local_only", "economy", "balanced", "premium", "custom"]
 PrivacyClass = Literal["public", "internal", "private", "restricted"]
 Executor = Literal["local", "gateway", "external"]
-_EXECUTORS = frozenset({"local", "gateway", "external"})
-_STATUSES = frozenset({"selected", "no_option", "unsupported"})
+_EXECUTORS = ("local", "gateway", "external")
+_STATUSES = ("selected", "no_option", "unsupported")
 
 
 @dataclass(frozen=True)
@@ -63,8 +64,11 @@ class CapabilityPlan:
 def _gateway_origin(url: str) -> str:
     """The token goes to an https origin, or to this machine."""
 
-    parts = urlsplit(url)
-    host = parts.hostname or ""
+    try:
+        parts = urlsplit(url)
+        host, _ = parts.hostname or "", parts.port
+    except ValueError:
+        raise GatewayError("invalid_gateway_url") from None
     try:
         local = ipaddress.ip_address(host).is_loopback
     except ValueError:
@@ -154,7 +158,7 @@ def _allowed(choice: CapabilityChoice, request: dict[str, Any]) -> bool:
     if request["commercial"] and choice.commercial_use != "yes":
         return False
     if choice.executor == "local":
-        return choice.option in request["installed"]
+        return choice.option in request["installed"] and choice.estimated_usd == 0
     return (
         request["policy"] != "local_only"
         and request["privacy_class"] in {"public", "internal"}
@@ -223,7 +227,7 @@ class CapabilityClient:
         except urllib.error.HTTPError as exc:
             exc.close()
             raise GatewayError(_error_class(exc.code)) from None
-        except (OSError, ValueError):
+        except (OSError, ValueError, http.client.HTTPException):
             raise GatewayError("network") from None
         if len(body) > MAX_RESPONSE_BYTES:
             raise GatewayError("response_too_large")

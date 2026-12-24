@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -146,6 +147,8 @@ def test_an_answer_outside_the_limits_is_refused(gateway: Gateway, wants: dict[s
 def test_a_local_model_that_is_not_here_and_an_unclear_licence_are_refused(gateway: Gateway) -> None:
     gateway.body = answer(LOCAL)
     assert refused(gateway) == "answer_outside_limits"
+    gateway.body = answer({**LOCAL, "estimated_usd": 0.1})  # a local model costs nothing
+    assert refused(gateway, installed=["local-sdxl-with-lora"]) == "answer_outside_limits"
     gateway.body = answer({**LOCAL, "commercial_use": "check"})
     assert refused(gateway, installed=["local-sdxl-with-lora"], commercial=True) == "answer_outside_limits"
 
@@ -160,6 +163,8 @@ def test_a_local_model_that_is_not_here_and_an_unclear_licence_are_refused(gatew
         answer({**LOCAL, "estimated_usd": None}),
         answer({**LOCAL, "estimated_usd": True}),
         answer({**LOCAL, "executor": "shell"}),
+        answer({**LOCAL, "executor": ["local"]}),
+        answer(status={}),
         answer({**LOCAL, "settings": {"COUNT": 1}}),
         answer(skipped=["x"]),
     ],
@@ -179,10 +184,25 @@ def test_errors_are_short_names_and_never_the_body(gateway: Gateway, status: int
     assert len(gateway.seen) == 1  # a redirect is not followed
 
 
+def test_a_broken_connection_is_a_short_name_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(TOKEN_ENV, "made-up-token")
+    with socket.create_server(("127.0.0.1", 0)) as server:
+
+        def answer_nonsense() -> None:
+            connection, _ = server.accept()
+            with connection:
+                connection.recv(65536)
+                connection.sendall(b"nonsense\r\n\r\n")
+
+        threading.Thread(target=answer_nonsense, daemon=True).start()
+        with pytest.raises(GatewayError, match="network"):
+            CapabilityClient(f"http://127.0.0.1:{server.getsockname()[1]}", token_env=TOKEN_ENV).plan("vision")
+
+
 def test_no_token_or_a_plain_address_sends_nothing(gateway: Gateway, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(TOKEN_ENV)
     assert refused(gateway) == "provider_not_configured"
-    for url in ("http://example.test", "https://user:pw@example.test", "https://example.test/path", "file:///etc/passwd", ""):
+    for url in ("http://example.test", "https://user:pw@example.test", "https://example.test/path", "file:///etc/passwd", "https://[::1", "https://example.test:abc", ""):
         with pytest.raises(GatewayError, match="invalid_gateway_url"):
             CapabilityClient(url)
     assert gateway.seen == []
