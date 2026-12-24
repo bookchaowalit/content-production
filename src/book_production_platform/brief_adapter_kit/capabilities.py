@@ -12,7 +12,6 @@ from __future__ import annotations
 import http.client
 import ipaddress
 import json
-import math
 import os
 import re
 import urllib.error
@@ -27,6 +26,7 @@ from .transport import GatewayError
 CAPABILITIES_CONTRACT = "solo-empire.ai-capabilities.v1"
 DEFAULT_READ_TOKEN_ENV = "AI_GATEWAY_API_READ_TOKEN"
 MAX_RESPONSE_BYTES = 1_000_000
+MAX_USD = 1_000_000  # above this a price is a broken answer
 Policy = Literal["local_only", "economy", "balanced", "premium", "custom"]
 PrivacyClass = Literal["public", "internal", "private", "restricted"]
 Executor = Literal["local", "gateway", "external"]
@@ -104,7 +104,7 @@ def _choice(raw: Any) -> CapabilityChoice:
         or executor not in _EXECUTORS
         or isinstance(usd, bool)
         or not isinstance(usd, int | float)
-        or not 0 <= usd < math.inf
+        or not 0 <= usd <= MAX_USD
     ):
         raise GatewayError("invalid_response")
     return CapabilityChoice(
@@ -128,7 +128,7 @@ def parse_plan(body: bytes, request: dict[str, Any]) -> CapabilityPlan:
 
     try:
         data = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (ValueError, RecursionError):  # not text, not JSON, a number too long or nested too deep
         raise GatewayError("invalid_response") from None
     if not isinstance(data, dict) or data.get("contract") != CAPABILITIES_CONTRACT or data.get("task") != request["task"]:
         raise GatewayError("invalid_response")

@@ -162,6 +162,8 @@ def test_a_local_model_that_is_not_here_and_an_unclear_licence_are_refused(gatew
         answer(status="selected"),
         answer({**LOCAL, "estimated_usd": None}),
         answer({**LOCAL, "estimated_usd": True}),
+        answer({**LOCAL, "estimated_usd": 10**400}),
+        answer({**LOCAL, "estimated_usd": float("nan")}),
         answer({**LOCAL, "executor": "shell"}),
         answer({**LOCAL, "executor": ["local"]}),
         answer(status={}),
@@ -215,5 +217,6 @@ def test_custom_needs_an_option_and_only_custom(gateway: Gateway) -> None:
 
 
 def test_parse_plan_refuses_what_is_not_json() -> None:
-    with pytest.raises(GatewayError):
-        parse_plan(b"<html>", {"task": "x"})
+    for body in (b"<html>", b"\xff", b"1" * 5000, b"[" * 200_000):
+        with pytest.raises(GatewayError, match="invalid_response"):
+            parse_plan(body, {"task": "x"})
