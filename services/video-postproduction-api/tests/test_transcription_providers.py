@@ -78,7 +78,10 @@ def test_openai_compatible_provider_hides_error_body(tmp_path):
         base_url="https://gateway.test/v1",
     )
     provider = OpenAICompatibleTranscriptionProvider(
-        Settings(openai_compatible_base_url="https://gateway.test/v1"),
+        Settings(
+            openai_compatible_base_url="https://gateway.test/v1",
+            openai_compatible_transcription_model="local-whisper",
+        ),
         client=client,
     )
 
@@ -87,6 +90,37 @@ def test_openai_compatible_provider_hides_error_body(tmp_path):
 
     assert error.value.code == "transcription_http_error"
     assert "private provider response" not in error.value.diagnostics
+    client.close()
+
+
+def test_openai_compatible_provider_needs_an_explicit_model():
+    with pytest.raises(TranscriptionProviderError) as error:
+        OpenAICompatibleTranscriptionProvider(
+            Settings(
+                openai_compatible_base_url="https://gateway.test/v1",
+                openai_compatible_transcription_model="",
+            )
+        )
+    assert error.value.code == "transcription_provider_not_configured"
+
+
+def test_openai_compatible_provider_rejects_text_without_times(tmp_path):
+    audio_path = tmp_path / "audio.wav"
+    audio_path.write_bytes(b"audio")
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"text": "hello"})),
+        base_url="https://gateway.test/v1",
+    )
+    provider = OpenAICompatibleTranscriptionProvider(
+        Settings(
+            openai_compatible_base_url="https://gateway.test/v1",
+            openai_compatible_transcription_model="gpt-transcribe",
+        ),
+        client=client,
+    )
+    with pytest.raises(TranscriptionProviderError) as error:
+        provider.transcribe(audio_path, sample_metadata())
+    assert error.value.code == "transcription_invalid_response"
     client.close()
 
 

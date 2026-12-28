@@ -21,7 +21,8 @@ class Settings(BaseSettings):
     whisper_model: str = "small"
     whisper_device: str = "cpu"
     openai_compatible_base_url: str | None = None
-    openai_compatible_transcription_model: str = "gpt-4o-mini-transcribe"
+    # No default: the endpoint must return timed segments, and no OpenAI model does after 2027-02-26.
+    openai_compatible_transcription_model: str | None = None
     video_editor_api_token: str | None = None
     # Explicit opt-in for loopback-only local use; without it, writes need a strong token.
     video_editor_allow_unauthenticated: bool = False

@@ -30,6 +30,11 @@ class OpenAICompatibleTranscriptionProvider:
                 "transcription_provider_not_configured",
                 "The OpenAI-compatible transcription endpoint is not configured",
             )
+        if not settings.openai_compatible_transcription_model:
+            raise TranscriptionProviderError(
+                "transcription_provider_not_configured",
+                "The OpenAI-compatible transcription model is not configured",
+            )
         self.model_name = settings.openai_compatible_transcription_model
         self.endpoint = endpoint
         self._owns_client = client is None
@@ -91,6 +96,12 @@ class OpenAICompatibleTranscriptionProvider:
             raise TranscriptionProviderError(
                 "transcription_invalid_response",
                 "The transcription provider returned an invalid payload",
+            )
+        if payload.get("text") and not payload.get("segments"):
+            # Captions need times; without this check the job would finish with an empty transcript.
+            raise TranscriptionProviderError(
+                "transcription_invalid_response",
+                "The transcription model returned text without timed segments",
             )
         return normalize_provider_result(
             payload,
