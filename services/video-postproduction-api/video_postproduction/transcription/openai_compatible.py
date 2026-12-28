@@ -30,11 +30,6 @@ class OpenAICompatibleTranscriptionProvider:
                 "transcription_provider_not_configured",
                 "The OpenAI-compatible transcription endpoint is not configured",
             )
-        if not settings.openai_compatible_transcription_model:
-            raise TranscriptionProviderError(
-                "transcription_provider_not_configured",
-                "The OpenAI-compatible transcription model is not configured",
-            )
         self.model_name = settings.openai_compatible_transcription_model
         self.endpoint = endpoint
         self._owns_client = client is None
@@ -53,6 +48,12 @@ class OpenAICompatibleTranscriptionProvider:
         metadata: MediaMetadata,
         language: str | None = None,
     ) -> NormalizedTranscript:
+        if not self.model_name:
+            # Not in the constructor: the worker also builds a provider for jobs that only render.
+            raise TranscriptionProviderError(
+                "transcription_provider_not_configured",
+                "The OpenAI-compatible transcription model is not configured",
+            )
         path = Path(audio_path)
         form_data: dict[str, str | list[str]] = {
             "model": self.model_name,

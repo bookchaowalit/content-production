@@ -93,14 +93,16 @@ def test_openai_compatible_provider_hides_error_body(tmp_path):
     client.close()
 
 
-def test_openai_compatible_provider_needs_an_explicit_model():
-    with pytest.raises(TranscriptionProviderError) as error:
-        OpenAICompatibleTranscriptionProvider(
-            Settings(
-                openai_compatible_base_url="https://gateway.test/v1",
-                openai_compatible_transcription_model="",
-            )
+def test_openai_compatible_provider_needs_an_explicit_model(tmp_path):
+    provider = OpenAICompatibleTranscriptionProvider(
+        Settings(
+            openai_compatible_base_url="https://gateway.test/v1",
+            openai_compatible_transcription_model="",
         )
+    )
+    with pytest.raises(TranscriptionProviderError) as error:
+        provider.transcribe(tmp_path / "audio.wav", sample_metadata())
+    provider.close()
     assert error.value.code == "transcription_provider_not_configured"
 
 
