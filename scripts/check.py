@@ -39,6 +39,8 @@ PIPELINE_TESTS = ROOT / "tests" / "pipeline"
 PLATFORM_CLI = ROOT / "src" / "book_production_platform" / "cli.py"
 DOCTOR = ROOT / "src" / "book_production_platform" / "doctor.py"
 DOCTOR_TESTS = ROOT / "tests" / "test_doctor.py"
+AI_CLI = ROOT / "src" / "book_production_platform" / "ai_cli.py"
+CAPABILITIES = ROOT / "src" / "book_production_platform" / "brief_adapter_kit" / "capabilities.py"
 SCRIPTS = ROOT / "scripts"
 PARITY_TESTS = ROOT / "tests" / "test_graphics_fork_parity.py"
 # The rest of scene3d holds Blender-worker code (``bpy``), which is not typed to this bar.
@@ -78,6 +80,9 @@ RUFF_TARGETS = (
     GAME,
     SCRIPTS,
     PARITY_TESTS,
+    AI_CLI,
+    CAPABILITIES,
+    ROOT / "tests" / "test_ai_end_to_end.py",
     ROOT / "tests" / "test_audio_boundary_check.py",
     SCENE3D_TURNTABLE_ENCODE,
     ROOT / "tests" / "test_scene3d_p1_presets.py",
@@ -101,6 +106,8 @@ MYPY_TARGETS = (
     BIM_PRODUCTION,
     PIPELINE,
     DOCTOR,
+    AI_CLI,
+    CAPABILITIES,
     SCRIPTS / "graphics_fork_parity.py",
     SCRIPTS / "audio_boundary_check.py",
     SCENE3D_TURNTABLE_ENCODE,

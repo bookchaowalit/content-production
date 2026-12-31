@@ -6,6 +6,11 @@ against the source brief, and is validated by the tool's deterministic engine
 before anything is produced. See README.md for the adapter pattern.
 """
 
+from .capabilities import (
+    CapabilityChoice,
+    CapabilityClient,
+    CapabilityPlan,
+)
 from .config import (
     OwnerApproval,
     ProviderConfig,
@@ -46,6 +51,9 @@ __all__ = [
     "BudgetExceeded",
     "BudgetLedger",
     "BudgetReservation",
+    "CapabilityChoice",
+    "CapabilityClient",
+    "CapabilityPlan",
     "CostCaps",
     "CostReservation",
     "GatewayError",

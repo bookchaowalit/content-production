@@ -1,7 +1,7 @@
 """Central AI Gateway transport shared by every brief adapter.
 
-This is the only module in the kit that opens a network connection or
-reads an environment variable for a credential. It calls
+With ``capabilities.py`` (which only asks for a plan) this is the only module
+in the kit that opens a network connection or reads a credential. It calls
 ``POST {gateway_url}/api/ai/generate`` (contract ``solo-empire.ai-gateway.v1``)
 with a bearer token read from the environment variable named in the provider
 configuration. Provider and gateway error bodies are never returned, logged,
