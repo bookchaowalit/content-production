@@ -40,7 +40,7 @@ related: 01-prd.md, 05-srs.md, 06-ux-flows.md, 07-test-uat.md
 |---|---|---|---|
 | GAP-01 | ยังไม่มีบันทึก UAT จากงานลูกค้าจริง (TC-U1, TC-U2) | ไม่มีหลักฐานว่าขายได้ — เงื่อนไขคง verdict `invest` | บันทึกงานแรกที่ส่งผ่าน runbook |
 | GAP-02 | Golden test skip เมื่อไม่ตั้งฟอนต์ (รวม CI) **[ต้องยืนยัน]** ว่า CI ตั้งหรือไม่ | หน้าตาเพี้ยนโดยไม่รู้ตัว | ตั้งฟอนต์และ resvg ใน CI |
-| GAP-03 | CI run แรกยังไม่ยืนยัน และไม่มี Windows CI | branch `nt` และ runtime หนักไม่ถูกตรวจอัตโนมัติ | P0/P1 ใน UPGRADE-PLAN |
+| GAP-03 | ~~CI run แรกยังไม่ยืนยัน~~ **ยืนยันแล้ว 2026-12-28: CI บน `main` ผ่าน** ยังไม่มี test บน Windows (`desktop-package.yml` ใช้ Windows เฉพาะการแพ็กแอป) | branch `nt` และ runtime หนักไม่ถูกตรวจอัตโนมัติ | P0/P1 ใน UPGRADE-PLAN |
 | GAP-04 | Coverage ต่ำใน `graphics_production/export.py`, `cli.py` (< 35% เมื่อไม่มี browser) | regression ใน export | stubbed-runtime tests ตาม P2 |
 | GAP-05 | `docs/parity/graphics.md` ล้าสมัยบางส่วน | การวางแผน gap ผิด | อัปเดต matrix |
 | GAP-06 | HTTP API ไม่มี auth และไม่มี test ว่าผูก localhost | เสี่ยงถ้าเปิดออกนอกเครื่อง | เอกสาร/ค่าเริ่มต้น bind localhost |
