@@ -1,0 +1,4486 @@
+doc_type: app-flows
+version: 0.1
+date: '2026-12-24'
+status: ร่างเพื่อพิจารณา
+modules:
+- id: M01
+  name: สถานะเครื่องและตรวจไฟล์เข้า
+  purpose: ดูว่าเครื่องพร้อมรันเครื่องมือใด และไฟล์ที่รับมาใช้กับงานไหนได้
+  flows:
+  - id: FL-001
+    name: ตรวจความพร้อมของเครื่อง (doctor)
+    actor: ผู้ใช้ CLI
+    trigger: book-production doctor [--format json|text] [--probe]
+    steps:
+    - ตรวจ Python, freecadcmd, ffmpeg, Blender และ Unity
+    - ถ้าใส่ --probe จะรัน freecadcmd เพื่ออ่านเวอร์ชันจริง
+    - สรุปว่าผลิตภัณฑ์ใดพร้อมใช้
+    - พิมพ์ผล
+    result: รู้ว่า runtime ใดมีหรือขาด
+    exceptions:
+    - เกิดข้อผิดพลาดระหว่างตรวจ → exit 2
+    - เวอร์ชัน FreeCAD ไม่ตรง lock → unsupported_freecad_build
+    details:
+    - ค่าเริ่มต้น --format text
+    - runtime ขาดก็ยัง exit 0
+    - Unity ตรวจว่ามีไฟล์เท่านั้น ไม่เปิดโปรแกรม
+    - ชี้ path ได้ด้วย FFMPEG_BIN และ UNITY_BIN
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/doctor.py::run_doctor
+    - src/book_production_platform/cli.py::main
+    tests:
+    - tests/test_doctor.py::test_doctor_reports_missing_runtimes_as_ok
+    - tests/test_doctor.py::test_doctor_probe_rejects_version_mismatch
+    - tests/test_doctor.py::test_platform_cli_routes_doctor_json
+    status: ใช้งานในโค้ด
+  - id: FL-002
+    name: ตรวจชนิดไฟล์ที่รับเข้ามา
+    actor: ผู้ใช้ CLI
+    trigger: python -m file_intake inspect <path> [--sheet]
+    steps:
+    - อ่านเนื้อไฟล์เพื่อระบุชนิด
+    - ถ้าเป็นตาราง อ่านตัวอย่างแถว
+    - แนะนำเครื่องมือที่รับไฟล์ชนิดนี้
+    - พิมพ์ JSON
+    result: ได้ชนิดไฟล์และเส้นทางงานที่แนะนำ
+    exceptions:
+    - ไฟล์ตรวจไม่ผ่าน → exit 2
+    - XLSX แบบ sparse ใหญ่ผิดปกติ → ถูกปฏิเสธ
+    details:
+    - 'ชนิดที่รู้จัก: csv, xlsx, pdf, docx, png, jpeg, tiff, webp, svg, glb, video, audio, ifc, json'
+    - ดูจากเนื้อไฟล์ ไม่เชื่อนามสกุล
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/file_intake/__main__.py::main
+    - src/book_production_platform/file_intake/detect.py::detect
+    - src/book_production_platform/file_intake/routes.py::routes_for
+    tests:
+    - packages/file-intake/tests/test_file_intake.py::test_detect_by_content
+    - packages/file-intake/tests/test_file_intake.py::test_cli_inspect_reports_table_preview
+    - packages/file-intake/tests/test_file_intake.py::test_sparse_xlsx_is_refused_before_building_a_grid
+    status: ใช้งานในโค้ด
+- id: M02
+  name: 'กราฟิก: สร้างและส่งออก'
+  purpose: ทำภาพโพสต์ SVG/PNG จากข้อความและธีม แบบตรวจซ้ำได้
+  flows:
+  - id: FL-003
+    name: ดูรายชื่อธีม
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics themes
+    steps:
+    - อ่านไฟล์ธีม
+    - พิมพ์รายชื่อ ช่องข้อความ และขนาดที่มี
+    result: รู้ว่าใช้ธีมใดและต้องกรอกช่องใด
+    exceptions: []
+    details:
+    - ธีมเป็นไฟล์ JSON ใน graphics_production/themes (14 ไฟล์)
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/cli.py::main
+    tests:
+    - tests/graphics/test_themes.py::test_cli_lists_themes
+    status: ใช้งานในโค้ด
+  - id: FL-004
+    name: ดูรายชื่อ art style
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics styles
+    steps:
+    - โหลดสไตล์ที่มากับระบบและในคลัง
+    - พิมพ์สรุป
+    result: รู้ว่าใส่ --art-style อะไรได้
+    exceptions: []
+    details:
+    - รวมสไตล์ที่สร้างเองในคลัง แต่ทับสไตล์ของระบบไม่ได้
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/art_styles.py::load_art_styles
+    tests:
+    - tests/graphics/test_art_styles.py::test_library_styles_load_and_cannot_replace_builtins
+    status: ใช้งานในโค้ด
+  - id: FL-005
+    name: สร้างภาพจากธีม (make)
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics make
+    steps:
+    - รับธีม ข้อความในช่อง สี และขนาด
+    - สร้างคำขอและเขียนไฟล์ <request_id>.request.json
+    - จัดเลย์เอาต์และตรวจ QA
+    - เขียน SVG และ PNG พร้อม manifest
+    result: ได้ภาพทุกขนาดที่เลือก
+    exceptions:
+    - ช่องหรือขนาดที่ธีมไม่รู้จัก → ถูกปฏิเสธ
+    - ข้อความไม่พอดีตามนโยบาย reject → รายการนั้น rejected
+    details:
+    - 'สีเริ่มต้น primary #14213D accent #FCA311'
+    - ขนาด square, portrait, story, landscape, a4, all
+    - all = ขนาดจอเท่านั้น a4 ต้องเลือกเอง
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/cli.py::_make_items
+    - src/book_production_platform/graphics_production/jobs.py::run_batch
+    tests:
+    - tests/graphics/test_themes.py::test_cli_make_renders_every_size
+    - tests/graphics/test_themes.py::test_cli_make_rejects_unknown_slots_and_sizes
+    status: ใช้งานในโค้ด
+  - id: FL-006
+    name: เรนเดอร์ภาพเป็นชุดจากไฟล์คำขอ
+    actor: ผู้ใช้ CLI หรือระบบอื่นผ่าน API
+    trigger: book-production graphics batch หรือ POST /v1/graphics/batches
+    steps:
+    - อ่านรายการคำขอ
+    - ตรวจ idempotency key กับ manifest เดิม
+    - จัดเลย์เอาต์และ QA ทีละรายการ
+    - เขียน SVG และ PNG ในโฟลเดอร์ของ batch
+    - เขียน manifest และ trace
+    result: ได้ไฟล์ภาพและ manifest (สถานะ accepted, partial หรือ rejected)
+    exceptions:
+    - ไม่มี key → idempotency_key_required
+    - key เดิมแต่ input ต่าง → idempotency_key_reused_with_different_input (HTTP 409)
+    - คำขอผิดรูป → 422
+    - บางรายการเสีย → invalid_request, artifact_name_collision, artifact_exists_with_different_content, qa_failed
+    - ไม่มีรายการผ่าน → no_accepted_items
+    details:
+    - API รับ 1-100 รายการ ตอบ 201
+    - API ไม่มีการยืนยันตัวตน
+    - เก็บที่ GRAPHICS_PRODUCTION_OUTPUT_ROOT (ค่าเริ่มต้น .runtime/graphics-production)
+    - คำสั่งซ้ำด้วย key เดิมไม่เขียนไฟล์ใหม่
+    - ไม่เรียก AI (model_calls 0)
+    rules: []
+    data:
+    - โฟลเดอร์ผลงาน graphics (เขียน)
+    screens: []
+    api:
+    - POST /v1/graphics/batches
+    code:
+    - src/book_production_platform/graphics_production/jobs.py::run_batch
+    - src/book_production_platform/graphics_production/main.py::create_batch
+    tests:
+    - tests/graphics/test_jobs.py::test_run_batch_writes_manifest_and_two_artifacts
+    - tests/graphics/test_jobs.py::test_run_batch_replays_without_rewriting_artifacts
+    - tests/graphics/test_jobs.py::test_run_batch_rejects_idempotency_reuse_with_different_input
+    - tests/graphics/test_api.py::test_create_batch_returns_artifact_manifest
+    status: ใช้งานในโค้ด
+  - id: FL-007
+    name: จัดเลย์เอาต์ใหม่หลายแบบ (compose)
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics compose
+    steps:
+    - รับข้อความ รูป และโลโก้
+    - สร้างแนวจัดวางหลายแบบ (หรือให้ AI art director ออกแบบ)
+    - ให้คะแนนดีไซน์และกันแบบที่ซ้ำกับของเดิม
+    - บันทึกเลย์เอาต์
+    - เรนเดอร์ตัวเลือกและเขียน compose-summary.json
+    result: ได้ตัวเลือกภาพหลายแบบให้เลือก
+    exceptions:
+    - หาแบบที่ผ่านไม่ได้ → no_layout (exit 4)
+    - ใช้ AI แต่ไม่มี config → provider_not_configured
+    details:
+    - จำนวน 1-8 ค่าเริ่มต้น 3
+    - ขนาดเริ่มต้น portrait
+    - เลย์เอาต์เก็บที่ .runtime/graphics-layouts หรือ GRAPHICS_PRODUCTION_LAYOUT_DIR
+    - --logo และ --logo-position
+    - story เว้นแถบ UI ของแอป
+    rules: []
+    data:
+    - คลังเลย์เอาต์ (เขียน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/cli.py::_run_compose
+    - src/book_production_platform/graphics_production/composer.py::compose
+    - src/book_production_platform/graphics_production/layouts.py::save_layout
+    tests:
+    - tests/graphics/test_compose.py::test_cli_compose_makes_distinct_options
+    - tests/graphics/test_compose.py::test_compose_returns_distinct_options_and_avoids_history
+    status: ใช้งานในโค้ด
+  - id: FL-008
+    name: ดูค่าที่แก้ได้ของงานออกแบบ
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics controls
+    steps:
+    - อ่านคำขอเดิม
+    - ดูธีมที่ใช้
+    - พิมพ์ค่าที่ปรับได้และค่าปัจจุบัน
+    result: รู้ว่าแก้อะไรได้
+    exceptions: []
+    details:
+    - รวมรายการ art style ที่เลือกได้
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/templates.py::controls_for
+    tests:
+    - tests/graphics/test_design_edit.py::test_cli_controls_and_structured_edit
+    - tests/graphics/test_art_styles.py::test_controls_list_art_styles_and_current_choice
+    status: ใช้งานในโค้ด
+  - id: FL-009
+    name: แก้ดีไซน์ (edit)
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics edit [--patch | คำสั่งภาษาคน]
+    steps:
+    - อ่านงานเดิม
+    - ถ้าใส่ --patch แก้ค่าตรง ๆ โดยไม่เรียก AI
+    - ถ้าเป็นคำสั่งภาษาคน ให้ AI เสนอการแก้
+    - ตรวจการแก้แบบ deterministic
+    - สะสมบนผลครั้งก่อนแล้วเรนเดอร์ใหม่
+    result: ได้ภาพฉบับแก้
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only (เฉพาะทางคำสั่งภาษาคน)
+    - AI ต้องถามข้อมูลเพิ่ม → exit 4, ทำไม่ได้แบบอื่น → exit 2
+    - คำสั่งที่พยายามสั่งระบบ → งดทำโดยไม่เรียก AI
+    - การแก้ผิดกติกา → ถูกปฏิเสธ
+    details:
+    - คำสั่งยาวไม่เกิน 1500 ตัวอักษร
+    - ข้อความกินพื้นที่ได้ไม่เกิน 0.15 ของภาพ
+    - AI ไม่เห็นข้อความในช่อง
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/cli.py::_run_edit
+    - src/book_production_platform/graphics_production/design_edit.py::DesignEditor
+    tests:
+    - tests/graphics/test_design_edit.py::test_cli_controls_and_structured_edit
+    - tests/graphics/test_design_edit.py::test_cli_edit_refuses_shadow_config
+    - tests/graphics/test_design_edit.py::test_clear_edit_compiles_and_changes_only_the_target
+    status: ใช้งานในโค้ด
+  - id: FL-010
+    name: ส่งออกไฟล์พิมพ์จาก batch
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics export
+    steps:
+    - อ่าน manifest ของ batch
+    - ตรวจ hash ของ SVG ซ้ำ
+    - เรนเดอร์ PNG ตาม scale ด้วย browser
+    - ทำ PDF (ใส่ bleed, crop mark, CMYK ได้)
+    - เขียน manifest graphics-export.v1
+    result: ได้ PNG@Nx และ PDF
+    exceptions:
+    - SVG ถูกแก้ → ปฏิเสธ
+    - ค่าเกินช่วง → exit 2
+    - ไม่ใช่ manifest ของ batch → ปฏิเสธ
+    - ไม่มี browser → แจ้งข้อผิดพลาด
+    - profile ICC ไม่ใช่ CMYK หรืออ่านไม่ได้ → ปฏิเสธก่อนเขียนไฟล์
+    details:
+    - scale 1-6 ค่าเริ่มต้น 3
+    - dpi 72-1200 ค่าเริ่มต้น 300
+    - bleed 0-10 มม. (--bleed-mm)
+    - --crop-marks
+    - --cmyk-icc
+    - a4 ที่ scale 2 ได้ A4 พอดีที่ 300 dpi
+    rules: []
+    data:
+    - โฟลเดอร์ batch (อ่าน)
+    - ไฟล์ส่งพิมพ์ (เขียน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/export.py::export_batch
+    tests:
+    - tests/graphics/test_export.py::test_cli_export
+    - tests/graphics/test_export.py::test_export_rejects_tampered_svg
+    - tests/graphics/test_print_and_a4.py::test_cli_press_export
+    - tests/graphics/test_print_and_a4.py::test_an_rgb_profile_is_refused_for_cmyk
+    status: ใช้งานในโค้ด
+  - id: FL-011
+    name: สร้าง art style ใหม่จากคำบรรยาย
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics style-create
+    steps:
+    - รับคำบรรยายสไตล์
+    - AI เสนอชุดสีและฟอนต์
+    - ตรวจ contrast และโครงสร้าง
+    - ผิดให้แก้หนึ่งครั้ง
+    - บันทึกเข้าคลังสไตล์
+    result: ได้ art style ใหม่ไว้ใช้ซ้ำ
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - ข้อเสนอไม่ผ่านสองครั้ง → rejected และไม่บันทึก
+    - คำบรรยายแบบสั่งระบบ → ปฏิเสธโดยไม่เรียก AI
+    details:
+    - คำบรรยายไม่เกิน 600 ตัวอักษร
+    - id ซ้ำจะตั้งชื่อใหม่
+    - ทับสไตล์ที่มากับระบบไม่ได้
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data:
+    - คลัง art style (เขียน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/cli.py::_run_style_create
+    - src/book_production_platform/graphics_production/art_style_ai.py::ArtStyleDesigner
+    tests:
+    - tests/graphics/test_art_styles.py::test_designer_creates_checks_and_saves_a_new_look
+    - tests/graphics/test_art_styles.py::test_designer_rejects_after_two_bad_proposals_and_saves_nothing
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-012
+    name: แปลง brief เป็นภาพ (AI)
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics brief
+    steps:
+    - รับข้อความ brief
+    - AI เสนอธีมและข้อความในช่อง
+    - ตรวจว่าทุกข้อความมีหลักฐานใน brief
+    - ครบจึงเขียน batch
+    result: ได้คำขอ batch ที่พร้อมเรนเดอร์
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - ข้อมูลไม่พอหรือแต่งเพิ่ม → needs_input (exit 4)
+    - ข้อความล้น → คืนให้คนแก้
+    - เกินงบ → ไม่เรียก AI
+    details:
+    - ไม่เกิน 10 รายการ ข้อความละไม่เกิน 1000 ตัวอักษร
+    - ต้องมี provider config โหมด live และ token; ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/cli.py::_run_brief
+    - src/book_production_platform/graphics_production/provider.py::ProviderBriefAdapter
+    tests:
+    - tests/graphics/test_brief_adapter.py::test_cli_brief_live_writes_a_batch
+    - tests/graphics/test_brief_adapter.py::test_cli_brief_fails_closed_without_config
+    - tests/graphics/test_brief_adapter.py::test_invented_text_is_dropped_and_needs_input
+    status: ปิดไว้ / รอเงื่อนไข
+- id: M03
+  name: 'กราฟิก: แคมเปญและรีวิว'
+  purpose: ทำภาพหลายโพสต์ในลุคเดียว เก็บความเห็น และประเมินตัวออกแบบ
+  flows:
+  - id: FL-013
+    name: ทำภาพทั้งแคมเปญ
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics compose-campaign [--dry-run]
+    steps:
+    - อ่านแผนแคมเปญ (JSON หรือ CSV)
+    - ตรวจแผน
+    - จัดเลย์เอาต์ของแต่ละโพสต์แบบขนาน
+    - วางโลโก้มุมเดียวกันทุกโพสต์
+    - เขียน campaign-summary.json
+    result: ได้ภาพของทุกโพสต์
+    exceptions:
+    - ไม่มีโพสต์ → no_posts
+    - id ซ้ำ → duplicate_post_id
+    - คอลัมน์ CSV ไม่รู้จัก → unknown_csv_column
+    - โลโก้หาย → logo_missing
+    - ขนาดไม่รู้จัก → unknown_variant
+    - เกิน 200 โพสต์ → too_many_posts
+    - บางโพสต์หาเลย์เอาต์ไม่ได้ → exit 4
+    details:
+    - สูงสุด 200 โพสต์
+    - ตัวเลือกต่อโพสต์ 1-4
+    - จำนวน process = จำนวน CPU
+    - --dry-run ตรวจแผนอย่างเดียว
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/campaign.py::load_campaign
+    - src/book_production_platform/graphics_production/campaign.py::run_campaign
+    - src/book_production_platform/graphics_production/cli.py::_run_compose_campaign
+    tests:
+    - tests/graphics/test_campaign.py::test_cli_campaign_renders_posts_in_parallel
+    - tests/graphics/test_campaign.py::test_bad_plans_are_rejected
+    - tests/graphics/test_campaign.py::test_posts_can_come_from_a_csv
+    status: ใช้งานในโค้ด
+  - id: FL-014
+    name: แปลง brief เป็นแผนแคมเปญ (AI)
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics campaign-brief
+    steps:
+    - รับ brief
+    - AI เสนอแผนโพสต์
+    - ตรวจว่าข้อความ สี และรูปอยู่ใน brief
+    - ผิดให้แก้หนึ่งครั้ง
+    - เขียนแผนที่รันได้
+    result: ได้ไฟล์แผนสำหรับ compose-campaign
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - สถานะ needs_input หรือ rejected → exit 3
+    - brief แบบสั่งระบบ → งดโดยไม่เรียก AI
+    details:
+    - ต้องมี provider config โหมด live และ token; ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only
+    - สถานะ complete, needs_input, rejected
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/cli.py::_run_campaign_brief
+    - src/book_production_platform/graphics_production/campaign_brief.py::CampaignBriefAdapter
+    - src/book_production_platform/graphics_production/campaign_brief.py::plan_problems
+    tests:
+    - tests/graphics/test_campaign_brief.py::test_adapter_repairs_once_then_writes_a_runnable_plan
+    - tests/graphics/test_campaign_brief.py::test_requires_configuration_and_live_mode_for_the_cli
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-015
+    name: ประเมิน AI ของแผนแคมเปญ (campaign-brief-shadow)
+    actor: ผู้ดูแล
+    trigger: book-production graphics campaign-brief-shadow
+    steps:
+    - อ่านชุด brief
+    - ให้โมเดลเสนอแผน
+    - ให้คะแนนความตรงกับ brief
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ตั้งค่าหรือไฟล์ผิด → exit 2
+    - ไม่ผ่าน gate → exit 6
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/cli.py::_run_campaign_brief_shadow
+    - src/book_production_platform/graphics_production/campaign_brief_eval.py::run_campaign_brief_eval
+    tests:
+    - tests/graphics/test_campaign_brief.py::test_eval_scores_fidelity_from_scripted_replies
+    status: ใช้งานในโค้ด
+  - id: FL-016
+    name: สร้างหน้าเว็บรีวิวตัวเลือกภาพ
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics review
+    steps:
+    - อ่านผลจาก compose
+    - สร้าง review.html รวมทุกตัวเลือกทุกขนาด
+    - ผู้รีวิวกดเลือกในเบราว์เซอร์
+    - ดาวน์โหลด review-feedback.json
+    result: ได้หน้ารีวิวแบบไฟล์เดียว
+    exceptions: []
+    details:
+    - ความเห็นพักใน localStorage ของเบราว์เซอร์ ไม่ส่งขึ้นเครือข่าย
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/review.py::build_review_page
+    tests:
+    - tests/graphics/test_review.py::test_compose_output_gets_a_review_page_with_every_option_and_size
+    status: ใช้งานในโค้ด
+  - id: FL-017
+    name: นำเข้าความเห็นจากรีวิว
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics feedback
+    steps:
+    - อ่าน review-feedback.json
+    - ตรวจความยาวข้อมูล
+    - ต่อท้าย feedback.jsonl
+    result: ความเห็นถูกเก็บและมีผลต่อการเลือกแนวครั้งถัดไป
+    exceptions:
+    - ไฟล์ผิดรูป → ถูกปฏิเสธ
+    details:
+    - ชื่อผู้รีวิวไม่เกิน 60 หมายเหตุไม่เกิน 500 ตัวอักษร
+    - แนวที่คนไม่เอาจะถูกจัดอันดับต่ำลง
+    rules: []
+    data:
+    - feedback.jsonl (เขียน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/review.py::import_feedback
+    tests:
+    - tests/graphics/test_review.py::test_cli_feedback_round_trip
+    - tests/graphics/test_review.py::test_feedback_is_stored_and_ideas_people_reject_rank_lower
+    status: ใช้งานในโค้ด
+  - id: FL-018
+    name: ดูสรุปความเห็น
+    actor: ผู้ใช้ CLI
+    trigger: book-production graphics feedback-report
+    steps:
+    - อ่าน feedback.jsonl
+    - รวมคะแนนต่อแนวจัดวาง
+    - พิมพ์รายงานและค่าหักคะแนน
+    result: รู้ว่าแนวใดถูกปฏิเสธบ่อย
+    exceptions: []
+    details:
+    - ค่า idea_penalties ใช้ตอน compose
+    rules: []
+    data:
+    - feedback.jsonl (อ่าน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/review.py::feedback_report
+    tests:
+    - tests/graphics/test_review.py::test_cli_feedback_round_trip
+    status: ใช้งานในโค้ด
+  - id: FL-019
+    name: ประเมินตัวจัดเลย์เอาต์ (compose-shadow)
+    actor: ผู้ดูแล
+    trigger: book-production graphics compose-shadow
+    steps:
+    - อ่านชุดทดสอบ
+    - รัน composer แบบกฎ (และ AI ถ้ามี config)
+    - ตรวจเกณฑ์ผ่าน
+    - เขียนรายงาน
+    result: ได้รายงานผ่าน/ไม่ผ่าน
+    exceptions: []
+    details:
+    - ใช้วัดก่อนเปิด AI จริง
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/cli.py::_run_compose_shadow
+    - src/book_production_platform/graphics_production/compose_eval.py::run_compose_eval
+    tests:
+    - tests/graphics/test_compose_eval.py::test_cli_compose_shadow_writes_a_report
+    status: ใช้งานในโค้ด
+  - id: FL-020
+    name: ประเมิน AI ของ brief (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: book-production graphics brief-shadow
+    steps:
+    - อ่านชุด brief ทดสอบ
+    - เรียกโมเดลแบบ shadow
+    - ตรวจเกณฑ์และการรั่วของข้อความ
+    - เขียนรายงานแบบ metadata
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่ผ่านเกณฑ์ → exit ไม่เป็น 0
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    - งบเก็บที่ .runtime/graphics-*-ai-budget
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/cli.py::_run_shadow
+    tests:
+    - tests/graphics/test_brief_adapter.py::test_cli_brief_shadow_writes_a_metadata_only_report
+    status: ใช้งานในโค้ด
+  - id: FL-021
+    name: ประเมิน AI ของการแก้ดีไซน์ (edit-shadow)
+    actor: ผู้ดูแล
+    trigger: book-production graphics edit-shadow
+    steps:
+    - อ่านชุด EVAL-GFX-edit24
+    - เรียกตัวแก้ดีไซน์
+    - ให้คะแนน
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ตั้งค่าหรือไฟล์ผิด → exit 2
+    - ไม่ผ่านเกณฑ์ → exit 6
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/cli.py::_run_edit_shadow
+    tests:
+    - tests/graphics/test_design_edit.py::test_oracle_passes_the_gate_and_a_degraded_editor_fails
+    status: ใช้งานในโค้ด
+  - id: FL-022
+    name: วัดผลกราฟิก 30 ชิ้น
+    actor: ผู้ดูแล
+    trigger: python -m book_production_platform.graphics_production.scripts.benchmark
+    steps:
+    - อ่าน fixture
+    - รัน batch
+    - นับที่ผ่านและไฟล์ที่ได้
+    - พิมพ์รายงาน
+    result: ได้ผล benchmark
+    exceptions:
+    - fixture ไม่มี items → ข้อผิดพลาด
+    details:
+    - ไม่เรียก AI
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/graphics_production/scripts/benchmark.py::run_benchmark
+    tests:
+    - tests/graphics/test_benchmark.py::test_batch_30_benchmark_has_zero_model_calls_and_complete_outputs
+    status: ใช้งานในโค้ด
+- id: M04
+  name: ฉาก 3D
+  purpose: เรนเดอร์ภาพสินค้า 3D และภาพหมุนด้วย Blender
+  flows:
+  - id: FL-023
+    name: เรนเดอร์ฉาก 3D (scene compose)
+    actor: ผู้ใช้ CLI
+    trigger: book-production scene compose --scene --input-root --output-root --blender [--timeout-s]
+    steps:
+    - อ่าน SceneIR และตรวจโมเดล GLB
+    - คำนวณ fingerprint และดู receipt เดิม
+    - ให้ Blender สร้างฉากและเรนเดอร์
+    - เปิดไฟล์ใหม่เพื่อ QA
+    - เขียน scene.blend, render.png, qa-manifest.json
+    result: ได้ไฟล์ Blender และภาพเรนเดอร์ (หรือผลเดิมถ้าซ้ำ)
+    exceptions:
+    - invalid_scene_ir
+    - unsupported_glb_feature
+    - resource_cap_exceeded
+    - invalid_glb
+    - blender_unavailable
+    - unsupported_blender_version
+    - deadline_exceeded
+    - invalid_render
+    - hdri_asset_mismatch
+    - replay_integrity_error
+    - job_lock_timeout
+    - unsafe_output_path
+    details:
+    - timeout สูงสุด 300 วินาที
+    - SceneIR ไม่เกิน 64 KiB
+    - GLB ไม่เกิน 256 MiB, 100 object, 1,000,000 สามเหลี่ยม, texture 4096px และรวม 128 MiB
+    - โปรไฟล์ square-1024.v1 หรือ landscape-1920x1080.v1
+    - ล็อกรุ่น Blender 5.2.2 LTS
+    rules: []
+    data:
+    - โฟลเดอร์งานฉาก และ .receipts (เขียน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/scene3d/runtime.py::compose_scene
+    - src/book_production_platform/scene3d/glb.py::inspect_glb
+    tests:
+    - tests/test_cli.py::test_cli_accepted_job_returns_json_result
+    - tests/test_cli.py::test_cli_invalid_scene_returns_stable_json_error
+    - tests/test_scene_jobs.py::test_exact_replay_verifies_hashes_without_running_blender
+    status: ใช้งานในโค้ด
+  - id: FL-024
+    name: วัดผลฉาก 3D (scene benchmark)
+    actor: ผู้ดูแล
+    trigger: book-production scene benchmark --fixtures --output --blender
+    steps:
+    - อ่านเคส golden, replay และ rejection
+    - รันทุกเคส
+    - เทียบผล
+    - เขียนรายงาน
+    result: ได้รายงาน
+    exceptions:
+    - ไม่ผ่าน → exit 3
+    - อ่าน/เขียนไฟล์ไม่ได้ → cli_io_error (exit 2)
+    details:
+    - 20 เคส
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/scene3d/benchmark.py::run_benchmark
+    tests:
+    - tests/test_cli.py::test_cli_benchmark_returns_machine_readable_report
+    status: ใช้งานในโค้ด
+  - id: FL-025
+    name: สร้างฉากจาก brief (AI)
+    actor: ผู้ใช้ CLI
+    trigger: python -m book_production_platform.scene3d.brief_cli brief
+    steps:
+    - อ่าน brief และ --job-id
+    - AI เสนอค่า preset
+    - ตรวจกับรายการ preset
+    - เขียน SceneIR และไฟล์ proposal
+    result: ได้ scene.json ไว้เรนเดอร์
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - ข้อมูลไม่พอ → needs_input (exit 4)
+    - brief แบบสั่งระบบ → งดโดยไม่เรียก AI
+    details:
+    - ต้องมี provider config โหมด live และ token; ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only
+    - เรียก AI ไม่เกิน 2 ครั้งต่อ job id
+    - งบที่ .runtime/scene3d-ai-budget
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/scene3d/brief_cli.py::_run_brief
+    tests:
+    - tests/test_scene3d_brief_adapter.py::test_cli_brief_live_writes_a_scene
+    - tests/test_scene3d_brief_adapter.py::test_cli_brief_refuses_shadow_config
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-026
+    name: ประเมิน AI ของฉาก (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: python -m book_production_platform.scene3d.brief_cli brief-shadow
+    steps:
+    - อ่านชุด brief
+    - เรียกโมเดลแบบ shadow
+    - ตรวจ SceneIR ที่ได้
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่ผ่าน gate → exit 6
+    details:
+    - gate การเรนเดอร์ยังเป็น pending ในรายงาน
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/scene3d/brief_cli.py::_run_shadow
+    tests:
+    - tests/test_scene3d_brief_adapter.py::test_cli_brief_shadow_reports_pending_render_gate
+    status: ใช้งานในโค้ด
+  - id: FL-027
+    name: เตรียมฉากหมุนรอบ (turntable)
+    actor: ผู้ใช้ CLI
+    trigger: python -m book_production_platform.scene3d.turntable --scene --output-dir [--steps]
+    steps:
+    - อ่าน SceneIR ต้นแบบ
+    - สร้าง SceneIR ต่อมุมกล้อง
+    - เขียน turntable.json
+    result: ได้ชุดฉากหนึ่งไฟล์ต่อมุม
+    exceptions:
+    - จำนวน steps ไม่อยู่ในรายการ → ปฏิเสธ
+    details:
+    - ค่าเริ่มต้น 8 มุม
+    - เปลี่ยนเฉพาะ composition
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/scene3d/turntable.py::main
+    tests:
+    - tests/test_scene_trace_manual.py::test_turntable_spec_varies_only_the_composition
+    - tests/test_scene_trace_manual.py::test_turntable_frames_compose_as_separate_traced_jobs
+    status: ใช้งานในโค้ด
+  - id: FL-028
+    name: ทำภาพหมุนเป็น GIF/MP4
+    actor: ผู้ใช้ CLI
+    trigger: python -m book_production_platform.scene3d.turntable_encode encode|render
+    steps:
+    - โหมด render จะเรนเดอร์ทุกมุมก่อน
+    - ตรวจเฟรม
+    - เข้ารหัสด้วย ffmpeg
+    - ตรวจผลและเผยแพร่ไฟล์
+    result: ได้ภาพหมุน
+    exceptions:
+    - ไม่มี ffmpeg → ข้อผิดพลาดแบบคงที่และบันทึก trace
+    - เฟรมไม่ผ่าน → ปฏิเสธก่อนรัน ffmpeg
+    - โฟลเดอร์ replay ไม่ใช่โฟลเดอร์จริง → ปฏิเสธ
+    details:
+    - preset เริ่มต้น turntable-gif.v1
+    - คำสั่งซ้ำได้ผลเดิม
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/scene3d/turntable_encode.py::main
+    - src/book_production_platform/scene3d/turntable_encode.py::render_turntable
+    - src/book_production_platform/scene3d/turntable_encode.py::encode_turntable
+    tests:
+    - tests/test_scene3d_turntable_encode.py::test_render_composes_each_angle_then_encodes
+    - tests/test_scene3d_turntable_encode.py::test_encode_publishes_verified_output_and_replays
+    status: ใช้งานในโค้ด
+  - id: FL-029
+    name: ทำฉาก 3D ต่อเป็นภาพโพสต์ (pipeline)
+    actor: ผู้ใช้ CLI
+    trigger: book-production pipeline scene-to-graphics --scene --input-root --spec --output-root --blender [--timeout-s]
+    steps:
+    - ตรวจ spec กราฟิกก่อน
+    - เรนเดอร์ฉาก
+    - ตรวจสัญญา scene-render-batch.v1
+    - เอาภาพเรนเดอร์ใส่ graphics batch
+    - เขียน manifest ของ pipeline
+    result: ได้ภาพโพสต์ที่มีสินค้า 3D
+    exceptions:
+    - spec ผิดหรือเกิน 64 KiB → ปฏิเสธก่อนทำขั้นใด
+    - ภาพเรนเดอร์ถูกแก้ → ไม่ผ่านสัญญา
+    - กราฟิกผ่านบางส่วน → ล้มโดยไม่เผยแพร่ manifest
+    - ผลเดิมถูกแก้ → conflicting
+    details:
+    - รันซ้ำไม่เรนเดอร์กราฟิกใหม่
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/pipeline/jobs.py::run_scene_to_graphics
+    - src/book_production_platform/pipeline/cli.py::main
+    tests:
+    - tests/pipeline/test_scene_to_graphics.py::test_platform_cli_routes_the_pipeline_family
+    - tests/pipeline/test_scene_to_graphics.py::test_replay_verifies_records_without_rerunning_the_graphics_stage
+    - tests/pipeline/test_scene_to_graphics.py::test_partial_graphics_batch_fails_without_publishing_the_manifest
+    status: ใช้งานในโค้ด
+- id: M05
+  name: ตารางคำนวณ
+  purpose: สร้างไฟล์ Excel ที่มีสูตรและสรุปจากข้อมูล
+  flows:
+  - id: FL-030
+    name: สร้าง workbook จากคำขอ
+    actor: ผู้ใช้ CLI หรือระบบอื่นผ่าน API
+    trigger: book-production spreadsheet build หรือ POST /v1/spreadsheets/workbooks
+    steps:
+    - อ่านคำขอและ idempotency key
+    - สร้าง IR ของชีตสรุปและรายละเอียด
+    - คำนวณยอดด้วย Decimal
+    - เขียน XLSX ที่แก้ต่อได้
+    - ตรวจ QA และเขียน manifest กับ trace
+    result: ได้ไฟล์ .xlsx
+    exceptions:
+    - input หรือสูตรผิด → ปฏิเสธ (API 422)
+    - key เดิม input ต่าง → 409
+    - ไฟล์ถูกตัดหรือเสีย → QA ไม่ผ่าน
+    details:
+    - API ตอบ 201
+    - เก็บที่ SPREADSHEET_PRODUCTION_OUTPUT_ROOT (ค่าเริ่มต้น .runtime/spreadsheet-production)
+    - intent ไม่เกิน 10 กลุ่มไม่เกิน 50 คอลัมน์ 100 แถว 1000
+    - รายการเลือกยาวไม่เกิน 255 ตัวอักษร
+    - ไม่เรียก AI
+    rules: []
+    data:
+    - โฟลเดอร์ผลงาน spreadsheet (เขียน)
+    screens: []
+    api:
+    - POST /v1/spreadsheets/workbooks
+    code:
+    - src/book_production_platform/spreadsheet_production/jobs.py::run_workbook_job
+    - src/book_production_platform/spreadsheet_production/main.py::create_workbook
+    tests:
+    - tests/spreadsheet_production/test_cli.py::test_cli_build_prints_json_summary
+    - tests/spreadsheet_production/test_jobs.py::test_run_workbook_job_writes_xlsx_and_manifest
+    - tests/spreadsheet_production/test_jobs.py::test_run_workbook_job_replays_without_extra_writes
+    status: ใช้งานในโค้ด
+  - id: FL-031
+    name: สร้าง workbook จากไฟล์ CSV/XLSX
+    actor: ผู้ใช้ CLI
+    trigger: book-production spreadsheet from-file
+    steps:
+    - อ่านตารางจาก CSV/XLSX (--input, --sheet)
+    - อ่านไฟล์ --proposal ที่ระบุ template_id, การจับคู่คอลัมน์ และ intents
+    - สร้างคำขอโดยไม่ใช้ AI
+    - เขียน workbook
+    result: ได้ .xlsx จากไฟล์ข้อมูลเดิม
+    exceptions:
+    - ไฟล์อ่านไม่ได้หรือผิดรูป → แจ้งข้อผิดพลาด
+    details:
+    - ไม่เรียกโมเดล
+    - ไม่ระบุ --sheet ใช้ชีตแรก
+    - คนต้องเตรียมไฟล์ proposal เอง
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/spreadsheet_production/cli.py::_run_from_file
+    - src/book_production_platform/spreadsheet_production/provider.py::propose_structured
+    tests:
+    - tests/spreadsheet_production/test_file_input.py::test_from_file_builds_a_workbook_from_xlsx_without_any_model_call
+    - tests/spreadsheet_production/test_file_input.py::test_from_file_reads_csv_and_reports_bad_files
+    status: ใช้งานในโค้ด
+  - id: FL-032
+    name: สร้าง workbook จาก brief (AI)
+    actor: ผู้ใช้ CLI
+    trigger: book-production spreadsheet brief
+    steps:
+    - รับ JSON หรือ CSV/XLSX พร้อม --brief และ --sheet
+    - ส่งหัวคอลัมน์กับตัวอย่างสั้นให้ AI
+    - ตรวจว่าข้อเสนออยู่ใน brief
+    - สร้าง workbook
+    result: ได้ .xlsx ตามที่บรรยาย
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - ข้อมูลไม่พอ → needs_input
+    - brief บอกค่าตัวเลขเองหรือมีสูตร → ไม่ถือว่าครบ
+    details:
+    - ส่งตัวอย่าง 3 แถว ช่องละไม่เกิน 40 ตัวอักษร
+    - แถวที่กรอกเองไม่เกิน 200
+    - ต้องมี provider config โหมด live และ token; ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/spreadsheet_production/cli.py::_run_brief
+    tests:
+    - tests/spreadsheet_production/test_brief_provider.py::test_cli_brief_live_builds_the_workbook_without_leaking_the_brief
+    - tests/spreadsheet_production/test_brief_provider.py::test_cli_brief_fails_closed_without_config
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-033
+    name: ประเมิน AI ของตาราง (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: book-production spreadsheet brief-shadow --datasets
+    steps:
+    - อ่านชุดทดสอบ
+    - เรียกโมเดลแบบ shadow
+    - ตรวจเกณฑ์
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่มี token หรือคุณภาพต่ำ → รายงานไม่ผ่าน
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/spreadsheet_production/cli.py::_run_shadow
+    tests:
+    - tests/spreadsheet_production/test_brief_provider.py::test_cli_brief_shadow_writes_a_failing_report_without_a_token
+    status: ใช้งานในโค้ด
+  - id: FL-034
+    name: วัดผลตาราง 20 ไฟล์
+    actor: ผู้ดูแล
+    trigger: book-production spreadsheet benchmark
+    steps:
+    - รัน 20 workbook
+    - เทียบ golden
+    - เปิดไฟล์ซ้ำ
+    - พิมพ์รายงาน
+    result: ได้ผล benchmark
+    exceptions:
+    - ไม่ผ่าน → exit 1
+    details:
+    - ไม่เรียก AI
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/spreadsheet_production/scripts/benchmark.py::run_benchmark
+    tests:
+    - tests/spreadsheet_production/test_benchmark.py::test_twenty_workbook_benchmark_matches_golden_and_reopens
+    status: ใช้งานในโค้ด
+- id: M06
+  name: CAD ชิ้นส่วน
+  purpose: สร้างแบบแผ่นยึดใน FreeCAD พร้อมไฟล์ STEP/STL และแบบเขียน
+  flows:
+  - id: FL-035
+    name: สร้างชิ้นส่วน CAD
+    actor: ผู้ใช้ CLI
+    trigger: book-production cad build --input --output-root --freecadcmd [--timeout-s]
+    steps:
+    - ตรวจ PartIR
+    - ตรวจรุ่น FreeCAD ตาม lock
+    - ให้ FreeCAD สร้างชิ้นงานและส่งออก
+    - ตรวจ native, STEP, mesh และภาพตัวอย่าง
+    - เขียนผลและ receipt
+    result: ได้ไฟล์ CAD ครบชุด (accepted) หรือผลเดิม (replayed)
+    exceptions:
+    - invalid_cli_arguments
+    - invalid_part_ir
+    - cad_job_failed (runtime ไม่พร้อม หมดเวลา หรือ QA ไม่ผ่าน)
+    details:
+    - PartIR ไม่เกิน 64 KiB
+    - worker 120 วินาที รอ lock 15 วินาที
+    - artifact ไม่เกิน 64 MiB
+    - STL ไม่เกิน 100,000 สามเหลี่ยม / 32 MiB
+    - ล็อกรุ่น FreeCAD 1.1.3
+    - รองรับชิ้นงานแบบแผ่นยึด
+    rules: []
+    data:
+    - โฟลเดอร์งาน CAD และ receipt (เขียน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/cad_production/jobs.py::build_cad_job
+    - src/book_production_platform/cad_production/cli.py::main
+    tests:
+    - tests/cad_production/test_cli.py::test_accepted_build_emits_job_metadata_and_zero_model_calls
+    - tests/cad_production/test_cli.py::test_unsupported_freecad_runtime_has_stable_error_json
+    - tests/cad_production/test_jobs.py::test_exact_replay_verifies_hashes_without_worker_or_qa
+    status: ใช้งานในโค้ด
+  - id: FL-036
+    name: วัดผล CAD 20 เคส
+    actor: ผู้ดูแล
+    trigger: book-production cad benchmark
+    steps:
+    - รัน 20 เคส
+    - สรุปผลแบบไม่มีข้อมูลดิบ
+    - เขียนรายงาน
+    result: ได้รายงาน
+    exceptions:
+    - ไม่ผ่าน → exit 3
+    - มีรายงานหรือโฟลเดอร์งานอยู่แล้ว → ปฏิเสธ
+    details:
+    - ต้องมี FreeCAD ตามรุ่น
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/cad_production/benchmark.py::run_benchmark
+    tests:
+    - tests/cad_production/test_benchmark.py::test_benchmark_runs_twenty_cases_with_safe_aggregate_report
+    - tests/cad_production/test_benchmark.py::test_benchmark_refuses_existing_report_or_jobs_directory
+    status: ใช้งานในโค้ด
+  - id: FL-037
+    name: สร้าง PartIR จาก brief (AI)
+    actor: ผู้ใช้ CLI
+    trigger: book-production cad brief
+    steps:
+    - อ่าน brief (รองรับเลขไทย)
+    - AI เสนอขนาด
+    - ตรวจว่าทุกขนาดมีใน brief
+    - เขียน PartIR และ .proposal.json
+    result: ได้ PartIR ไว้ build
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - ขนาดไม่ครบ → needs_input (exit 4)
+    - invalid_job_id
+    - output_exists
+    - invalid_brief_envelope
+    details:
+    - ต้องมี provider config โหมด live และ token; ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only
+    - ไม่เติมขนาดที่โมเดลบอกว่าไม่รู้
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/cad_production/brief_cli.py::brief_main
+    tests:
+    - tests/cad_production/test_brief_adapter.py::test_cli_brief_live_writes_validated_part_ir
+    - tests/cad_production/test_brief_adapter.py::test_cli_brief_refuses_shadow_config
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-038
+    name: ประเมิน AI ของ CAD (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: book-production cad brief-shadow
+    steps:
+    - อ่านชุด EVAL-CAD-brief30
+    - เรียกโมเดล
+    - ตรวจ gate
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่มี token → รายงานไม่ผ่าน
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/cad_production/brief_cli.py::brief_main
+    tests:
+    - tests/cad_production/test_brief_adapter.py::test_cli_brief_shadow_writes_report_and_fails_gate_without_token
+    status: ใช้งานในโค้ด
+- id: M07
+  name: BIM ปริมาณและราคา
+  purpose: ถอดปริมาณจากโมเดล IFC และประเมินราคา
+  flows:
+  - id: FL-039
+    name: ถอดปริมาณจาก IFC
+    actor: ผู้ใช้ CLI
+    trigger: book-production bim takeoff --ir --ifc --output-root --freecadcmd --ifc-site-packages [--timeout-s]
+    steps:
+    - ตรวจคำขอและ IFC
+    - ตรวจรุ่น runtime
+    - ให้ worker อ่านปริมาณและแปลงเป็นหน่วย SI
+    - สร้างรายงาน JSON และ CSV
+    - QA และเขียน receipt
+    result: ได้รายงานปริมาณ (complete หรือ partial)
+    exceptions:
+    - ข้อมูลบางชิ้นไม่มีปริมาณ → partial (exit 3) รายงานช่องว่าง ไม่เติมศูนย์
+    - ข้อมูลไม่พอ → needs_input (exit 4)
+    - invalid_bim_takeoff_ir, cli_io_error, invalid_arguments → exit 2
+    details:
+    - IFC ไม่เกิน 64 MiB
+    - worker 120 วินาที รอ lock 15 วินาที
+    - รองรับ IFC4 และ IFC2x3
+    - รายงานไม่มี path ในเครื่องหรือข้อความต้นฉบับ
+    rules: []
+    data:
+    - โฟลเดอร์งาน BIM (เขียน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/bim_production/jobs.py::build_bim_takeoff_job
+    - src/book_production_platform/bim_production/cli.py::main
+    tests:
+    - tests/bim_production/test_cli.py::test_takeoff_maps_statuses_to_documented_exit_codes
+    - tests/bim_production/test_cli.py::test_platform_cli_delegates_bim_arguments
+    - tests/bim_production/test_jobs.py::test_partial_jobs_publish_with_gaps
+    status: ใช้งานในโค้ด
+  - id: FL-040
+    name: ประเมินราคาจากรายงานปริมาณ
+    actor: ผู้ใช้ CLI
+    trigger: book-production bim cost --report --rates --output-dir
+    steps:
+    - อ่านรายงานปริมาณและตารางราคา bim-cost-rates.v1
+    - คูณราคาต่อหน่วย
+    - เขียนประมาณราคา
+    - บันทึก trace และคู่มือ
+    result: ได้ไฟล์ประมาณราคา
+    exceptions:
+    - รายการราคาไม่ครบ → สถานะไม่ complete (exit 3)
+    - input ผิดรูป → ข้อผิดพลาด
+    details:
+    - ราคาไม่เกิน 500 รายการ
+    - ไฟล์ input ไม่เกิน 4 MiB
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/bim_production/cost.py::build_cost_estimate_job
+    tests:
+    - tests/bim_production/test_cost.py::test_cost_job_writes_estimate_trace_manual_and_cli
+    status: ใช้งานในโค้ด
+  - id: FL-041
+    name: วัดผล BIM 20 เคส
+    actor: ผู้ดูแล
+    trigger: book-production bim benchmark
+    steps:
+    - รันเคสทั้งหมด
+    - เทียบผล
+    - เขียนรายงาน
+    result: ได้รายงาน
+    exceptions:
+    - ไม่ผ่าน → exit 2
+    details:
+    - 20 เคส
+    - ต้องระบุ --fixture-macro, freecadcmd และ ifc-site-packages
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/bim_production/benchmark.py::run_benchmark
+    tests:
+    - tests/bim_production/test_benchmark.py::test_full_benchmark_passes_twenty_cases
+    status: ใช้งานในโค้ด
+- id: M08
+  name: เกม
+  purpose: ประกอบเกมเก็บของใน Unity จาก GameIR และส่งออกตัวเล่น
+  flows:
+  - id: FL-042
+    name: ประกอบโปรเจกต์เกมหนึ่งด่าน
+    actor: ผู้ใช้ CLI
+    trigger: book-production game build --game --output-root --unity [--timeout-s] [--asset-root]
+    steps:
+    - ตรวจ GameIR และ asset (hash ขนาด ชนิด)
+    - ดู receipt เดิม
+    - ให้ Unity สร้างฉากและรันทดสอบ
+    - QA
+    - เผยแพร่โปรเจกต์ พร้อม manifest และ trace
+    result: ได้โปรเจกต์ Unity ที่ผ่านทดสอบ
+    exceptions:
+    - GameIR ผิด → ปฏิเสธ
+    - Unity ไม่มีหรือรุ่นไม่รองรับ → ไม่เริ่ม worker
+    - หมดเวลาหรือ log เกิน → หยุด worker
+    - ผลเดิมเสีย → ล้มโดยไม่เขียนทับ
+    details:
+    - timeout สูงสุด 120 วินาที
+    - โปรเจกต์ไม่เกิน 64 MiB
+    - GameIR ไม่เกิน 256 KiB, asset 4, อันตราย 8
+    - path 16 ช่อง โลกกว้าง 32 ผนัง 192 entity 256
+    rules: []
+    data:
+    - โฟลเดอร์งานเกม (เขียน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/game_production/jobs.py::compose_game_scene
+    - src/book_production_platform/game_production/cli.py::game_main
+    tests:
+    - tests/game_production/test_cli.py::test_build_reports_json_and_model_calls_zero
+    - tests/game_production/test_cli.py::test_build_rejection_uses_stable_json_error_code
+    - tests/game_production/test_jobs.py::test_first_build_publishes_verified_project_manifest_and_trace
+    status: ใช้งานในโค้ด
+  - id: FL-043
+    name: ส่งออกตัวเกมสำหรับเล่น
+    actor: ผู้ใช้ CLI
+    trigger: book-production game export --artifact --target --output-root --unity [--timeout-s]
+    steps:
+    - ตรวจโปรเจกต์ที่ build แล้ว
+    - ให้ Unity build ตัวเล่นตาม target
+    - ตรวจไฟล์
+    - เผยแพร่และบันทึกคู่มือ
+    result: ได้ตัวเกมตาม platform
+    exceptions:
+    - target ไม่รู้จัก → ปฏิเสธ
+    - ไฟล์เดิมถูกแก้หรือมีของแปลกปลอม → ปฏิเสธ
+    details:
+    - timeout ค่าเริ่มต้น 900 สูงสุด 1800 วินาที
+    - ตัวเกมไม่เกิน 512 MiB
+    rules: []
+    data:
+    - โฟลเดอร์ตัวเกม (เขียน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/game_production/export.py::export_game_player
+    tests:
+    - tests/game_production/test_export.py::test_cli_export_reports_json
+    - tests/game_production/test_export.py::test_cli_export_rejects_unknown_target
+    status: ใช้งานในโค้ด
+  - id: FL-044
+    name: รวมหลายด่านเป็นชุด (pack)
+    actor: ผู้ใช้ CLI
+    trigger: book-production game pack --pack [--output-root --unity] [--plan-only]
+    steps:
+    - อ่านไฟล์ pack และไฟล์ด่าน
+    - วางแผนเส้นความยาก
+    - (--plan-only จบตรงนี้)
+    - build ทีละด่าน
+    - เผยแพร่ชุดด่าน
+    result: ได้แผนหรือชุดด่านที่ build แล้ว
+    exceptions:
+    - pack ผิด → ปฏิเสธก่อนเปิด Unity
+    - ด่านถูกแก้หลังวางแผน → ปฏิเสธ
+    - ด่านใดล้ม → ทั้ง pack ล้มและบันทึก trace
+    details:
+    - 2-12 ด่าน
+    - ไฟล์ pack ไม่เกิน 16 KiB ด่านละไม่เกิน 256 KiB
+    - ไฟล์ด่านต้องอยู่ข้างไฟล์ pack
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/game_production/level_pack.py::plan_level_pack
+    - src/book_production_platform/game_production/level_pack.py::build_level_pack
+    tests:
+    - tests/game_production/test_level_pack.py::test_cli_plan_only_needs_no_unity
+    - tests/game_production/test_level_pack.py::test_build_runs_each_level_job_then_publishes_and_replays
+    - tests/game_production/test_level_pack.py::test_bad_packs_are_refused_before_unity
+    status: ใช้งานในโค้ด
+  - id: FL-045
+    name: วัดผลเกม
+    actor: ผู้ดูแล
+    trigger: book-production game benchmark
+    steps:
+    - ตรวจว่าชุดทดสอบครบ
+    - รัน build ตามเคส
+    - นับผล
+    - เขียนรายงาน
+    result: ได้รายงาน
+    exceptions:
+    - ไม่มี Unity → blocked ไม่ใช่ passed
+    - ไม่ผ่าน → exit 3
+    - benchmark_not_available
+    details:
+    - ต้องระบุ input ครบ และ output ห้ามเป็นโฟลเดอร์
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/game_production/benchmark.py::run_benchmark
+    tests:
+    - tests/game_production/test_cli.py::test_benchmark_command_emits_json_report
+    - tests/game_production/test_cli.py::test_benchmark_requires_all_inputs
+    status: ใช้งานในโค้ด
+  - id: FL-046
+    name: สร้าง GameIR จาก brief (AI)
+    actor: ผู้ใช้ CLI
+    trigger: book-production game brief
+    steps:
+    - รับ brief
+    - AI เสนอด่าน
+    - ตรวจข้อเท็จจริงกับ brief
+    - เขียน GameIR
+    result: ได้ GameIR ไว้ build
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - ข้อมูลไม่พอ → needs_input
+    - ขอสิ่งที่ทำไม่ได้ → ปฏิเสธก่อนเสียค่าใช้จ่าย
+    details:
+    - ต้องมี provider config โหมด live และ token; ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/game_production/brief_cli.py::brief_main
+    tests:
+    - tests/game_production/test_brief_adapter.py::test_cli_brief_live_writes_validated_game_ir
+    - tests/game_production/test_brief_adapter.py::test_cli_brief_fails_closed_without_config
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-047
+    name: ประเมิน AI ของเกม (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: book-production game brief-shadow
+    steps:
+    - อ่านชุด EVAL-GAM-brief30
+    - เรียกโมเดล
+    - ตรวจ gate
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่มี token → รายงานไม่ผ่าน
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/game_production/brief_cli.py::brief_main
+    tests:
+    - tests/game_production/test_brief_adapter.py::test_cli_brief_shadow_writes_report_and_fails_gate_without_token
+    status: ใช้งานในโค้ด
+- id: M09
+  name: เสียง
+  purpose: มาสเตอร์ไฟล์เสียงให้ได้ระดับตามมาตรฐานของช่องทาง
+  flows:
+  - id: FL-048
+    name: มาสเตอร์เสียง
+    actor: ผู้ใช้ CLI
+    trigger: book-production audio master --audio-ir --input-root --output-root --ffmpeg [--timeout-s]
+    steps:
+    - ตรวจ AudioIR และไฟล์ต้นทาง
+    - ดู receipt เดิม
+    - ให้ ffmpeg ประมวลผลตาม preset
+    - วัดความดังและ peak
+    - เขียน WAV, รายงาน QA และ trace
+    result: ได้ WAV 48 kHz 24-bit ที่ผ่านเกณฑ์
+    exceptions:
+    - invalid_audio_ir_file
+    - path หลุดนอกโฟลเดอร์หรือจำนวน channel ไม่ตรง preset → ปฏิเสธ
+    - ไฟล์เงียบ → ปฏิเสธโดยไม่เผยแพร่
+    - ผลเดิมถูกแก้ → ปฏิเสธ
+    details:
+    - 'preset: podcast-mono -19 LUFS, podcast-stereo -16, music-stereo -14 (-1 dBTP), apple-music-stereo, broadcast-r128-stereo -23, audiobook-acx-mono -20 (-3), voice-clean-mono (ตัดต่ำ 80 Hz, gate, de-esser)'
+    - คลาดได้ 0.5 LU / 0.1 dB
+    - ต้นทางไม่เกิน 2 GiB และ 2 ชั่วโมง
+    - AudioIR ไม่เกิน 1 MiB
+    - timeout สูงสุด 1800 วินาที
+    rules: []
+    data:
+    - โฟลเดอร์งานเสียง (เขียน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/audio_production/jobs.py::master_audio
+    - src/book_production_platform/audio_production/cli.py::main
+    tests:
+    - tests/audio_production/test_cli.py::test_top_level_cli_masters_audio_ir_and_emits_json
+    - tests/audio_production/test_jobs.py::test_master_audio_writes_lossless_qa_artifact_and_replays
+    - tests/audio_production/test_jobs.py::test_master_audio_rejects_silence_without_publishing
+    status: ใช้งานในโค้ด
+- id: M10
+  name: Data pipeline
+  purpose: ออกแบบขั้นแปลงข้อมูลเป็น SQL ที่ตรวจได้ และรันกับไฟล์ในเครื่อง
+  flows:
+  - id: FL-049
+    name: สร้างแผน pipeline (SQL)
+    actor: ผู้ใช้ CLI หรือระบบอื่นผ่าน API
+    trigger: book-production data pipeline build --input --output-root หรือ POST /v1/data/pipelines
+    steps:
+    - ตรวจคำขอและลำดับขั้น
+    - แปลงเป็น SQL ที่มีพารามิเตอร์
+    - ตรวจด้วย EXPLAIN ในหน่วยความจำ
+    - เขียนแผน รายงาน receipt และ trace
+    result: ได้แผน SQL (ยังไม่รันกับข้อมูลจริง)
+    exceptions:
+    - invalid_pipeline_request (422)
+    - เกิน 262144 ไบต์ → pipeline_request_too_large (413)
+    - ผลเดิมถูกแก้ → 409
+    - ปลายทางเป็น symlink → cli_io_error
+    details:
+    - ไม่เกิน 12 ขั้น
+    - limit ไม่เกิน 10,000
+    - filter ไม่เกิน 2048 ตัวอักษร
+    - รอ lock 15 วินาที
+    - API ไม่รับ idempotency key จากผู้เรียก ไม่มี /health
+    - เก็บที่ DATA_PIPELINE_OUTPUT_ROOT (.runtime/data-pipeline)
+    - ค่า filter ไม่ถูกเก็บใน trace
+    rules: []
+    data:
+    - โฟลเดอร์แผน pipeline (เขียน)
+    screens: []
+    api:
+    - POST /v1/data/pipelines
+    code:
+    - src/book_production_platform/data_pipeline/jobs.py::run_pipeline_job
+    - src/book_production_platform/data_pipeline/main.py::create_pipeline
+    tests:
+    - tests/data_pipeline/test_cli.py::test_pipeline_cli_writes_a_local_plan_and_prints_metadata_only
+    - tests/data_pipeline/test_cli.py::test_platform_cli_routes_data_commands
+    - tests/data_pipeline/test_api.py::test_api_returns_a_plan_only_result_without_private_metadata
+    status: ใช้งานในโค้ด
+  - id: FL-050
+    name: รัน pipeline กับข้อมูลจริงในเครื่อง
+    actor: ผู้ใช้ CLI
+    trigger: book-production data pipeline run
+    steps:
+    - ตรวจคำขอและแถวข้อมูล
+    - โหลดเข้าฐานชั่วคราว
+    - รัน SQL
+    - เขียน results.csv และ trace
+    result: ได้ไฟล์ผลลัพธ์ CSV
+    exceptions:
+    - แถวข้อมูลผิด → ปฏิเสธและบันทึก trace
+    details:
+    - ผลไม่เกิน 50,000 แถว
+    - พิมพ์เฉพาะ metadata
+    - รันซ้ำได้ผลเดิม
+    rules: []
+    data:
+    - ฐานข้อมูลชั่วคราว (เขียน)
+    - results.csv (เขียน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/data_pipeline/execute.py::run_pipeline_execution_job
+    - src/book_production_platform/data_pipeline/cli.py::_run_execution
+    tests:
+    - tests/data_pipeline/test_trace_manual.py::test_cli_run_executes_and_prints_metadata_only
+    - tests/data_pipeline/test_trace_manual.py::test_execution_job_exports_csv_traces_and_replays
+    status: ใช้งานในโค้ด
+  - id: FL-051
+    name: ให้ AI เสนอแผนจากคำถาม
+    actor: ผู้ใช้ CLI
+    trigger: book-production data pipeline propose
+    steps:
+    - รับคำถามและโครงตาราง
+    - AI เสนอขั้นตอน
+    - ตรวจกับรายการขั้นที่อนุญาต
+    - สร้างแผน
+    result: ได้แผน pipeline
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - ข้อเสนอนอกรายการอนุญาต → ปฏิเสธ
+    details:
+    - ต้องมี provider config โหมด live และ token; ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only
+    - คำถามไม่ถูกบันทึก
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/data_pipeline/cli.py::_run_propose
+    tests:
+    - tests/data_pipeline/test_brief_provider.py::test_cli_propose_live_builds_the_plan_without_leaking_the_question
+    - tests/data_pipeline/test_brief_provider.py::test_cli_propose_refuses_shadow_config
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-052
+    name: ประเมิน AI ของ pipeline (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: book-production data pipeline brief-shadow
+    steps:
+    - อ่านชุดทดสอบ
+    - เรียกโมเดล
+    - ตรวจ gate
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่มี token → รายงานไม่ผ่าน
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/data_pipeline/cli.py::_run_shadow
+    tests:
+    - tests/data_pipeline/test_brief_provider.py::test_cli_brief_shadow_writes_a_failing_report_without_a_token
+    status: ใช้งานในโค้ด
+  - id: FL-053
+    name: วัดผล pipeline 20 เคส
+    actor: ผู้ดูแล
+    trigger: python -m book_production_platform.data_pipeline.scripts.pipeline_benchmark
+    steps:
+    - รันเคสรับ 12 และปฏิเสธ 8
+    - เทียบผลที่คาด
+    - พิมพ์รายงาน
+    result: ได้ผล benchmark
+    exceptions:
+    - output ไม่ว่าง → ปฏิเสธ
+    - ไม่ผ่านเกณฑ์ → exit ไม่เป็น 0
+    details:
+    - ไม่เรียก AI
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/data_pipeline/scripts/pipeline_benchmark.py::main
+    tests:
+    - tests/data_pipeline/test_benchmark.py::test_pipeline_benchmark_matches_all_expected_outcomes
+    - tests/data_pipeline/test_benchmark.py::test_pipeline_benchmark_refuses_a_nonempty_output_root
+    status: ใช้งานในโค้ด
+- id: M11
+  name: กราฟข้อมูล
+  purpose: ทำกราฟและรายงานจากตารางข้อมูล
+  flows:
+  - id: FL-054
+    name: สร้างกราฟจากข้อมูล
+    actor: ผู้ใช้ CLI หรือระบบอื่นผ่าน API
+    trigger: python -m data_production.cli build หรือ POST /v1/data/jobs
+    steps:
+    - อ่าน JSON, proposal, CSV หรือ XLSX
+    - รวมค่าตามกลุ่ม
+    - ตรวจความเหมาะของชนิดกราฟ
+    - เรนเดอร์กราฟและรายงาน
+    - QA และเขียน manifest กับ trace
+    result: ได้ไฟล์กราฟและรายงาน
+    exceptions:
+    - y_column_required, numeric_column_required, line_requires_category_order, pie_requires_sum_or_count, pie_too_many_slices, pie_total_zero, group_label_conflict
+    - proposal ยังไม่ครบ → proposal_not_complete
+    - ผลเดิมถูกแก้ → artifact_integrity_failed
+    - QA ไม่ผ่าน → qa_failed
+    - idempotency_lock_timeout
+    - API 409/422
+    details:
+    - กราฟวงกลมไม่เกิน 12 ชิ้น
+    - CLI exit 0 เมื่อ accepted มิฉะนั้น 1
+    - อ่าน CSV ภาษาไทยแบบ Windows ได้
+    - เก็บที่ DATA_PRODUCTION_OUTPUT_ROOT (.runtime/data-production)
+    - ไม่เรียก AI
+    rules: []
+    data:
+    - โฟลเดอร์งานกราฟ (เขียน)
+    screens: []
+    api:
+    - POST /v1/data/jobs
+    code:
+    - services/data-production-api/data_production/jobs.py::run_data_job
+    - services/data-production-api/data_production/main.py::create_job
+    tests:
+    - services/data-production-api/tests/test_cli.py::test_cli_build_writes_manifest
+    - services/data-production-api/tests/test_cli.py::test_cli_build_reads_an_xlsx_file_directly
+    - services/data-production-api/tests/test_api.py::test_health_and_job_contract
+    - services/data-production-api/tests/test_api.py::test_api_maps_idempotency_conflict
+    status: ใช้งานในโค้ด
+  - id: FL-055
+    name: ให้ AI เสนอชนิดกราฟ
+    actor: ผู้ใช้ CLI
+    trigger: python -m data_production.cli propose
+    steps:
+    - รับข้อมูลและ --brief
+    - AI เสนอคอลัมน์และชนิดกราฟ
+    - ตรวจด้วย engine
+    - เขียน proposal
+    result: ได้ proposal ไว้ build
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - ข้อมูลไม่พอ → needs_input (exit 4)
+    - brief แบบสั่งระบบ → งดโดยไม่เรียก AI
+    details:
+    - ต้องมี provider config โหมด live และ token; ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only
+    - CSV ต้องใส่ --brief
+    - AI เสนอได้เฉพาะ bar และ line
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/data-production-api/data_production/cli.py::_run_propose
+    - services/data-production-api/data_production/provider.py::propose_chart
+    tests:
+    - services/data-production-api/tests/test_provider.py::test_grounded_brief_is_complete_with_one_call_and_engine_validated
+    - services/data-production-api/tests/test_provider.py::test_cli_propose_refuses_shadow_config
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-056
+    name: ประเมิน AI ของกราฟ (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: python -m data_production.cli brief-shadow
+    steps:
+    - อ่านชุดทดสอบ
+    - เรียกโมเดล
+    - ตรวจ gate และการรั่ว
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่ผ่าน → exit 6
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/data-production-api/data_production/cli.py::_run_shadow
+    tests:
+    - services/data-production-api/tests/test_provider.py::test_cli_brief_shadow_writes_metadata_report
+    status: ใช้งานในโค้ด
+  - id: FL-057
+    name: วัดผลงานกราฟ
+    actor: ผู้ดูแล
+    trigger: python -m data_production.scripts.benchmark
+    steps:
+    - รันชุด fixture
+    - ตรวจคุณภาพ
+    - พิมพ์รายงาน
+    result: ได้ผล benchmark
+    exceptions:
+    - โฟลเดอร์ผลไม่ว่าง → ปฏิเสธ
+    details:
+    - ไม่เรียก AI
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/data-production-api/data_production/scripts/benchmark.py::run_benchmark
+    tests:
+    - services/data-production-api/tests/test_benchmark.py::test_benchmark_fixture_has_expected_quality
+    - services/data-production-api/tests/test_benchmark.py::test_benchmark_refuses_nonempty_output_directory
+    status: ใช้งานในโค้ด
+- id: M12
+  name: เอกสาร
+  purpose: ออกใบแจ้งหนี้ ใบเสนอราคา ข้อเสนอ รายงาน และอ่านเอกสารสแกน
+  flows:
+  - id: FL-058
+    name: ออกใบแจ้งหนี้หรือใบเสนอราคา
+    actor: ผู้ใช้ CLI หรือระบบอื่นผ่าน API
+    trigger: python -m document_production.cli render หรือ POST /v1/documents/jobs
+    steps:
+    - ตรวจคำขอและสูตรยอดเงิน
+    - จองเลขที่เอกสารตาม series
+    - ตรวจสำนวน
+    - เรนเดอร์ DOCX และ PDF
+    - QA แล้วเขียน manifest และ trace
+    result: ได้เอกสาร DOCX และ PDF มีเลขที่
+    exceptions:
+    - key เดิมแต่ input ต่าง → idempotency_conflict (CLI exit 5, API 409)
+    - งานเดิมยังรันอยู่ → pending (CLI exit 3, API 202 Retry-After 1)
+    - คำขอผิด schema → exit 2 / API 422
+    - รายการ 0 หรือเกิน 100 บรรทัด → ปฏิเสธก่อนเรนเดอร์
+    - ฟอนต์ไม่รองรับอักษร → ล้มชัดเจน
+    - writing_check_failed
+    details:
+    - แม่แบบ invoice, quotation
+    - ภาษาเริ่มต้น th-TH
+    - series ไม่เกิน 16 ตัวอักษร รีเซ็ต yearly หรือ never เช่น INV-2569-0001 (ปี พ.ศ. สำหรับ th)
+    - เลขของงานที่ล้มคืนได้ถ้าไม่มีเลขถัดไป
+    - เงินปัดครึ่งขึ้น 0.01
+    - มีส่วนลด มัดจำ หัก ณ ที่จ่าย ช่องลงนามไม่เกิน 3
+    - เลขผู้เสียภาษี 13 หลักตรวจ check digit
+    - 'writing gate: ค่าเริ่มต้น --writing-gate enforce, เจอข้อความค้างหรือสำนวนต้องห้าม → writing_check_failed; warn = บันทึกแล้วทำต่อ'
+    - เก็บที่ DOCUMENT_PRODUCTION_OUTPUT_ROOT (.runtime/document-production)
+    rules: []
+    data:
+    - jobs.sqlite3 เลขที่และสถานะงาน (เขียน)
+    - โฟลเดอร์เอกสาร (เขียน)
+    screens: []
+    api:
+    - POST /v1/documents/jobs
+    code:
+    - services/document-production-api/document_production/jobs.py::run_invoice_job
+    - services/document-production-api/document_production/main.py::create_document_job
+    tests:
+    - services/document-production-api/tests/test_quotation.py::test_cli_renders_quotation
+    - services/document-production-api/tests/test_quotation.py::test_quotation_totals_and_thai_labels
+    - services/document-production-api/tests/test_numbering.py::test_jobs_get_consecutive_numbers_and_a_replay_keeps_its_number
+    - services/document-production-api/tests/test_writing_gate.py::test_api_reports_blocked_text_as_a_client_error
+    status: ใช้งานในโค้ด
+  - id: FL-059
+    name: ยกเลิกเอกสารที่ออกแล้ว (void)
+    actor: ผู้ใช้ CLI
+    trigger: render ด้วยคำขอ status=void และ void_reason
+    steps:
+    - หาเอกสารเดิมในโฟลเดอร์ผลเดียวกัน
+    - ตรวจว่ายังไม่ถูกยกเลิก
+    - เรนเดอร์ฉบับยกเลิก
+    - บันทึกสถานะ
+    result: เลขที่เดิมถูกยกเลิกถาวร
+    exceptions:
+    - ไม่มี void_reason → ปฏิเสธ
+    - ยังไม่เคยออก → document_not_issued
+    - ยกเลิกซ้ำ → document_already_void
+    details:
+    - ยกเลิกได้เฉพาะเอกสารที่ออกในโฟลเดอร์ผลเดียวกัน
+    - สถานะเอกสาร draft, issued, void
+    - draft ไม่กินเลขและมีตราทุกหน้า
+    rules: []
+    data:
+    - jobs.sqlite3 (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/jobs.py::run_invoice_job
+    tests:
+    - services/document-production-api/tests/test_status.py::test_void_cancels_an_issued_number_for_good
+    status: ใช้งานในโค้ด
+  - id: FL-060
+    name: ออกใบลดหนี้หรือใบเพิ่มหนี้
+    actor: ผู้ใช้ CLI
+    trigger: python -m document_production.cli render (แม่แบบ credit-note, debit-note)
+    steps:
+    - อ้างใบแจ้งหนี้เดิม
+    - ตรวจยอดสะสมเทียบต้นฉบับ
+    - จองเลขที่
+    - เรนเดอร์และ QA
+    result: ได้ใบลดหนี้หรือเพิ่มหนี้
+    exceptions:
+    - ลดเกินยอด → credit_exceeds_original
+    - ต้นฉบับถูกยกเลิก → original_voided หรือ document_voided
+    details:
+    - หลายใบลดหนี้ของใบเดียวกันนับรวมกัน
+    - draft และใบที่ล้มไม่นับ
+    rules: []
+    data:
+    - jobs.sqlite3 (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/jobs.py::run_invoice_job
+    tests:
+    - services/document-production-api/tests/test_credit_note.py::test_credit_notes_against_one_invoice_add_up
+    - services/document-production-api/tests/test_credit_note.py::test_a_void_invoice_takes_no_credit_note
+    - services/document-production-api/tests/test_debit_note.py::test_a_void_invoice_takes_no_debit_note
+    status: ใช้งานในโค้ด
+  - id: FL-061
+    name: ออกเอกสารถอดความ (transcript)
+    actor: ผู้ใช้ CLI
+    trigger: python -m document_production.cli transcript
+    steps:
+    - ตรวจช่วงเวลาและข้อความ
+    - เรนเดอร์ตามต้นฉบับคำต่อคำ
+    - QA และเขียน manifest
+    result: ได้เอกสารถอดความ
+    exceptions:
+    - segment หรือ schema version ผิด → งาน failed
+    - key ชนกัน → idempotency_conflict
+    details:
+    - ไม่ตรวจสำนวนเพราะต้องคงคำเดิม
+    - ไม่มีช่องยอดเงิน
+    rules: []
+    data:
+    - โฟลเดอร์เอกสาร (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/jobs.py::run_transcript_job
+    tests:
+    - services/document-production-api/tests/test_transcript.py::test_cli_transcript_renders_the_emitted_request
+    - services/document-production-api/tests/test_transcript.py::test_transcript_job_is_accepted_idempotently_with_zero_model_calls
+    - services/document-production-api/tests/test_transcript.py::test_transcript_job_reports_invalid_segments_as_failed
+    status: ใช้งานในโค้ด
+  - id: FL-062
+    name: ออกข้อเสนอโครงการ (proposal)
+    actor: ผู้ใช้ CLI
+    trigger: python -m document_production.cli proposal
+    steps:
+    - ตรวจ proposal-request.v1
+    - สร้างหัวข้อและยอดรวม
+    - ตรวจสำนวน
+    - เรนเดอร์และ QA
+    result: ได้ข้อเสนอพร้อมส่วนผู้ส่ง
+    exceptions:
+    - writing_check_failed
+    - คำขอผิด → exit 2
+    details:
+    - 'writing gate: ค่าเริ่มต้น --writing-gate enforce, เจอข้อความค้างหรือสำนวนต้องห้าม → writing_check_failed; warn = บันทึกแล้วทำต่อ'
+    rules: []
+    data:
+    - โฟลเดอร์เอกสาร (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/jobs.py::run_proposal_job
+    tests:
+    - services/document-production-api/tests/test_proposal.py::test_cli_proposal
+    - services/document-production-api/tests/test_proposal.py::test_proposal_ir_sections_and_totals
+    status: ใช้งานในโค้ด
+  - id: FL-063
+    name: ออก spec sheet สินค้า
+    actor: ผู้ใช้ CLI
+    trigger: python -m document_production.cli spec-sheet [--image-root]
+    steps:
+    - ตรวจคำขอ
+    - ตรวจ hash ของรูปตัวอย่าง
+    - เรนเดอร์ตารางสเปกและหมายเหตุ
+    - QA
+    result: ได้ใบสเปกพร้อมรูป
+    exceptions:
+    - รูปถูกแก้ → ปฏิเสธ
+    - writing_check_failed
+    details:
+    - ไม่มีช่องยอดเงิน
+    - ป้ายภาษาไทยเมื่อ locale th
+    rules: []
+    data:
+    - โฟลเดอร์เอกสาร (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/jobs.py::run_spec_sheet_job
+    tests:
+    - services/document-production-api/tests/test_spec_sheet.py::test_cli_spec_sheet
+    - services/document-production-api/tests/test_spec_sheet.py::test_tampered_preview_is_rejected
+    status: ใช้งานในโค้ด
+  - id: FL-064
+    name: ออกรายงานตาราง (report)
+    actor: ผู้ใช้ CLI
+    trigger: python -m document_production.cli report [--chart-root]
+    steps:
+    - ตรวจคำขอและ sha256 ของกราฟ
+    - สร้างตารางและสรุป
+    - เรนเดอร์และ QA
+    result: ได้รายงาน
+    exceptions:
+    - คำขอผิด → ปฏิเสธ
+    - กราฟไม่ตรง hash → ปฏิเสธ
+    details:
+    - ตารางไม่เกิน 1000 แถว สรุปไม่เกิน 40 กราฟไม่เกิน 20
+    rules: []
+    data:
+    - โฟลเดอร์เอกสาร (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/jobs.py::run_report_job
+    tests:
+    - services/document-production-api/tests/test_report.py::test_cli_report_command_renders
+    - services/document-production-api/tests/test_report.py::test_cli_report_command_rejects_invalid_request
+    - services/document-production-api/tests/test_report_images.py::test_cli_report_chart_root
+    status: ใช้งานในโค้ด
+  - id: FL-065
+    name: ทำเอกสารจาก brief ข้อความ
+    actor: ผู้ใช้ CLI หรือระบบอื่นผ่าน API
+    trigger: python -m document_production.cli brief [--adapter rule-based|provider] หรือ POST /v1/documents/briefs
+    steps:
+    - ดึงช่องข้อมูลจาก brief (กฎ หรือ AI)
+    - ต้องมีที่มาของทุกช่อง
+    - ยอดรวมคำนวณโดย engine
+    - เรนเดอร์เอกสาร
+    result: ได้เอกสารจากข้อความอิสระ
+    exceptions:
+    - ข้อมูลไม่ครบ → needs_input (CLI exit 4, API 422) ไม่สร้าง manifest
+    - key เดิม brief เปลี่ยน → ขัดกัน
+    - provider ไม่มี config → provider_not_configured
+    - โหมด shadow → shadow_mode_only
+    details:
+    - adapter เริ่มต้น rule-based ไม่เรียก AI
+    - adapter provider ต้องมี config live
+    - เรียกไม่เกิน 2 ครั้งต่องาน มีเพดานรายวัน
+    - brief ดิบไม่ถูกเก็บ
+    - 'writing gate: ค่าเริ่มต้น --writing-gate enforce, เจอข้อความค้างหรือสำนวนต้องห้าม → writing_check_failed; warn = บันทึกแล้วทำต่อ'
+    rules: []
+    data:
+    - ai_budget.sqlite3 (เขียน)
+    screens: []
+    api:
+    - POST /v1/documents/briefs
+    code:
+    - services/document-production-api/document_production/jobs.py::run_document_brief_job
+    - services/document-production-api/document_production/main.py::create_document_brief_job
+    tests:
+    - services/document-production-api/tests/test_api.py::test_post_brief_returns_artifact_without_raw_brief
+    - services/document-production-api/tests/test_api.py::test_post_brief_returns_needs_input_422
+    - services/document-production-api/tests/test_cli.py::test_cli_brief_reports_needs_input_with_distinct_exit_code
+    - services/document-production-api/tests/test_provider.py::test_cli_brief_provider_adapter_fails_closed_without_config
+    status: ใช้งานในโค้ด
+  - id: FL-066
+    name: ประเมิน AI ของเอกสาร (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: python -m document_production.cli brief-shadow
+    steps:
+    - อ่านชุด brief
+    - เรียก provider
+    - ตรวจ gate และการรั่ว
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่ผ่าน → exit 6
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/cli.py::_run_shadow
+    tests:
+    - services/document-production-api/tests/test_provider.py::test_shadow_cli_writes_report
+    status: ใช้งานในโค้ด
+  - id: FL-067
+    name: อ่านเอกสารสแกนเป็นข้อเสนอช่องข้อมูล
+    actor: ผู้ใช้ CLI
+    trigger: python -m document_production.cli scan --input --input-root --output
+    steps:
+    - ตรวจว่าไฟล์อยู่ใต้ input-root
+    - อ่านข้อความใน PDF/DOCX หรือ OCR รูป
+    - ดึงช่องข้อมูลพร้อมหน้าอ้างอิง
+    - ทำเครื่องหมายช่องที่ขัดกัน
+    - เขียนข้อเสนอให้คนตรวจ
+    result: ได้ไฟล์ข้อเสนอ (complete, needs_input หรือ rejected)
+    exceptions:
+    - needs_input → exit 4 แต่ยังบันทึกไฟล์
+    - PDF เสียหรือหน้าเกิน → rejected
+    - ไม่มี OCR ในหน้าที่ต้องใช้ → งดสรุป
+    - output ทับ input → ปฏิเสธ
+    - คำขอมีทั้ง source_pdf และ source_file → ปฏิเสธ
+    details:
+    - ไฟล์ไม่เกิน 20 MiB
+    - PDF ไม่เกิน 50 หน้า OCR ไม่เกิน 10 หน้า
+    - DOCX แตกแล้วไม่เกิน 100 MiB 5000 entry
+    - รูปด้านละไม่เกิน 12000px / 50 ล้านพิกเซล
+    - OCR timeout 30 วินาที
+    - ใช้ Tesseract ในเครื่อง ไม่ใช้โมเดล AI
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/scan_import.py::run_scan_import
+    tests:
+    - services/document-production-api/tests/test_cli.py::test_cli_scan_writes_proposal_and_reports_success
+    - services/document-production-api/tests/test_cli.py::test_cli_scan_saves_needs_input_proposal_with_distinct_exit_code
+    - services/document-production-api/tests/test_scan_import.py::test_scan_rejects_pdf_over_page_limit
+    status: ใช้งานในโค้ด
+  - id: FL-068
+    name: ต่ออายุตราเวลาของ PDF ที่ลงนาม
+    actor: ผู้ใช้ CLI
+    trigger: python -m document_production.cli renew-timestamp [--if-expires-within DAYS]
+    steps:
+    - ตรวจลายเซ็นเดิม
+    - ดูวันหมดอายุ
+    - เพิ่ม archive timestamp ใหม่
+    - ตรวจผล
+    result: PDF ยังตรวจสอบได้ต่อ
+    exceptions:
+    - ยังไม่ถึงกำหนด → not_due
+    - ไฟล์ต่ออายุไม่ได้ → ปฏิเสธ
+    details:
+    - ใช้กับระดับ B-LTA เท่านั้น
+    - การลงนามตั้งค่าด้วย env DOCUMENT_PRODUCTION_SIGNING_P12 ระดับ B-B, B-T, B-LT, B-LTA
+    - ต้องมีบริการ timestamp
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/cli.py::_run_renew
+    tests:
+    - services/document-production-api/tests/test_pades_ltv.py::test_renewal_adds_a_new_archive_time_stamp
+    - services/document-production-api/tests/test_pades_ltv.py::test_renewal_refuses_files_it_cannot_extend
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-069
+    name: ทดลองสร้างเอกสารตัวอย่าง (smoke)
+    actor: ผู้ใช้ CLI
+    trigger: python -m document_production.cli smoke
+    steps:
+    - ใช้คำขอตัวอย่างที่มากับโปรแกรม
+    - เรนเดอร์ใบแจ้งหนี้ THB
+    - พิมพ์ผล
+    result: รู้ว่าเครื่องออกเอกสารได้
+    exceptions:
+    - เรนเดอร์ล้ม → exit ไม่เป็น 0
+    details:
+    - เขียนที่ .runtime/document-production-smoke
+    - ไม่ต้องมี provider config
+    - รันซ้ำไม่เรนเดอร์ใหม่
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/cli.py::_run_smoke
+    tests:
+    - services/document-production-api/tests/test_cli.py::test_cli_smoke_runs_without_provider_config
+    - services/document-production-api/tests/test_cli.py::test_cli_smoke_replays_idempotently_without_rerendering
+    status: ใช้งานในโค้ด
+  - id: FL-070
+    name: ตรวจสำนวนเอกสาร
+    actor: ผู้ใช้ CLI
+    trigger: python -m document_production.check_writing <files> [--type] [--json] [--fail-on]
+    steps:
+    - อ่าน md, txt, docx หรือ stdin
+    - ตรวจข้อความค้างและสำนวนต้องห้าม
+    - พิมพ์รายการที่พบ
+    result: รู้ว่าพร้อมส่งหรือไม่
+    exceptions:
+    - พบประเด็น → exit 1
+    - ใช้งานผิด → exit 2
+    details:
+    - --fail-on ค่าเริ่มต้น high
+    - พร้อมส่ง exit 0
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/check_writing.py::main
+    tests:
+    - services/document-production-api/tests/test_writing_gate.py::test_vendored_checker_matches_the_pinned_source
+    - services/document-production-api/tests/test_writing_gate.py::test_clean_proposal_passes_and_records_the_check
+    status: ใช้งานในโค้ด
+  - id: FL-071
+    name: วัดผลเอกสาร
+    actor: ผู้ดูแล
+    trigger: python -m document_production.scripts.benchmark
+    steps:
+    - อ่านเคส
+    - รันงานใหม่และรันซ้ำ
+    - แยกสถานะ
+    - เขียนรายงาน
+    result: ได้รายงาน
+    exceptions: []
+    details:
+    - รายงานไม่มี brief ดิบ
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/document-production-api/document_production/scripts/benchmark.py::run_brief_benchmark
+    tests:
+    - services/document-production-api/tests/test_acceptance.py::test_brief_benchmark_reports_abstention_without_raw_briefs
+    status: ใช้งานในโค้ด
+- id: M13
+  name: มาร์เก็ตติง
+  purpose: ทำแพ็กเกจแคมเปญให้คนตรวจ ไม่โพสต์เองและไม่ใช้เงิน
+  flows:
+  - id: FL-072
+    name: สร้างแพ็กเกจแคมเปญ
+    actor: ผู้ใช้ CLI หรือระบบอื่นผ่าน API
+    trigger: python -m marketing_production.cli build หรือ POST /v1/marketing/campaigns
+    steps:
+    - ตรวจข้อความและแท็กตามช่องทาง
+    - ทำลิงก์ติดตาม (UTM) ตาราง bulk ปฏิทิน และแผนทดลอง
+    - เขียนแพ็กเกจและ manifest พร้อม hash
+    - บันทึก trace
+    result: ได้แพ็กเกจสำหรับตรวจ
+    exceptions:
+    - input ไม่ใช่ object หรือผิดกติกา → 422
+    - key เดิม input ต่าง → 409
+    - ข้อผิดพลาดภายใน → 500
+    - ผลเดิมถูกแก้ → ปฏิเสธตอน replay
+    - แท็กเกินข้อจำกัด → ปฏิเสธ
+    details:
+    - ไม่เผยแพร่และไม่ใช้เงิน (publish_supported และ spend เป็น false)
+    - idempotency key ไม่เกิน 200
+    - หัวข้อแนะนำ 60 ตัวอักษร
+    - CSV กันสูตรฝัง
+    - เก็บที่ MARKETING_PRODUCTION_OUTPUT_ROOT (.runtime/marketing-production)
+    rules: []
+    data:
+    - โฟลเดอร์แพ็กเกจ (เขียน)
+    screens: []
+    api:
+    - POST /v1/marketing/campaigns
+    code:
+    - services/marketing-production-api/marketing_production/jobs.py::run_campaign_job
+    - services/marketing-production-api/marketing_production/main.py::create_campaign
+    tests:
+    - services/marketing-production-api/tests/test_cli.py::test_cli_build_prints_json_result
+    - services/marketing-production-api/tests/test_api.py::test_health_and_campaign_contract
+    - services/marketing-production-api/tests/test_api.py::test_api_maps_conflict_and_invalid_request
+    - services/marketing-production-api/tests/test_jobs.py::test_replay_returns_same_artifact_without_writes
+    status: ใช้งานในโค้ด
+  - id: FL-073
+    name: 'บันทึกผลตรวจแพ็กเกจ: อนุมัติ'
+    actor: ผู้ตรวจ
+    trigger: python -m marketing_production.cli approve (decision=approved)
+    steps:
+    - ตรวจว่าแพ็กเกจและไฟล์ส่งออกมีครบและ hash ตรง
+    - บันทึกผู้ตรวจและหมายเหตุ
+    - ผูกกับ sha256 ของแพ็กเกจ
+    - เขียน .approval.json
+    result: แพ็กเกจเป็นสถานะ approved
+    exceptions:
+    - invalid_decision, invalid_reviewer, note_too_long
+    - package_missing, export_missing
+    - ไฟล์ถูกแก้ → export_hash_mismatch
+    details:
+    - ชื่อผู้ตรวจไม่เกิน 80 หมายเหตุไม่เกิน 2000
+    - ไม่เผยแพร่อะไร
+    rules: []
+    data:
+    - .approval.json (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/marketing-production-api/marketing_production/approval.py::record_approval
+    tests:
+    - services/marketing-production-api/tests/test_parity_pass.py::test_m5_approval_record_is_bound_to_package_hash
+    - services/marketing-production-api/tests/test_parity_pass.py::test_m5_cli_approve_and_status
+    - services/marketing-production-api/tests/test_parity_pass.py::test_m5_cannot_approve_an_export_changed_before_approval
+    status: ใช้งานในโค้ด
+  - id: FL-074
+    name: 'บันทึกผลตรวจแพ็กเกจ: ขอแก้ไขหรือปฏิเสธ'
+    actor: ผู้ตรวจ
+    trigger: approve ด้วย decision=changes_requested หรือ rejected
+    steps:
+    - ตรวจแพ็กเกจ
+    - บันทึกผลและหมายเหตุ
+    - เขียน .approval.json
+    result: แพ็กเกจเป็น changes_requested หรือ rejected
+    exceptions:
+    - ข้อมูลผู้ตรวจผิด → ปฏิเสธ
+    details:
+    - กติกาตรวจเดียวกับการอนุมัติ
+    rules: []
+    data:
+    - .approval.json (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/marketing-production-api/marketing_production/approval.py::record_approval
+    - services/marketing-production-api/marketing_production/cli.py::_run_approval
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-075
+    name: ดูสถานะการตรวจแพ็กเกจ
+    actor: ผู้ใช้ CLI
+    trigger: python -m marketing_production.cli approval-status
+    steps:
+    - อ่านแพ็กเกจและ .approval.json
+    - เทียบ hash ปัจจุบัน
+    - พิมพ์สถานะ
+    result: ได้ pending_review, approved, changes_requested, rejected หรือ stale
+    exceptions:
+    - ยังไม่ approved → exit 3
+    details:
+    - แก้หรือลบไฟล์หลังอนุมัติ → stale
+    - exit 0 เฉพาะ approved
+    rules: []
+    data:
+    - .approval.json (อ่าน)
+    screens: []
+    api: []
+    code:
+    - services/marketing-production-api/marketing_production/approval.py::approval_status
+    tests:
+    - services/marketing-production-api/tests/test_parity_pass.py::test_m5_editing_the_bulk_csv_after_approval_makes_it_stale
+    - services/marketing-production-api/tests/test_parity_pass.py::test_m5_record_without_export_hashes_is_stale
+    status: ใช้งานในโค้ด
+  - id: FL-076
+    name: ให้ AI เสนอข้อความรายช่องทาง
+    actor: ผู้ใช้ CLI
+    trigger: python -m marketing_production.cli propose
+    steps:
+    - รับ brief
+    - AI เสนอข้อความ
+    - ตรวจว่าทุกข้อเท็จจริงมีใน brief และไม่มีคำต้องห้าม
+    - เขียน proposal
+    result: ได้ข้อเสนอไว้ build
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - ช่องทางหรือข้อเท็จจริงขาด → needs_input
+    - brief แบบสั่งระบบ → งดโดยไม่เรียก AI
+    details:
+    - ต้องมี provider config โหมด live และ token; ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only
+    - ไม่โพสต์
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/marketing-production-api/marketing_production/cli.py::_run_propose
+    tests:
+    - services/marketing-production-api/tests/test_provider.py::test_missing_channel_or_reported_missing_fact_is_needs_input
+    - services/marketing-production-api/tests/test_provider.py::test_cli_propose_refuses_shadow_config
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-077
+    name: ประเมิน AI ของมาร์เก็ตติง (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: python -m marketing_production.cli brief-shadow
+    steps:
+    - อ่านชุดทดสอบ
+    - เรียกโมเดล
+    - ตรวจ gate
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่ผ่าน → exit ไม่เป็น 0
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/marketing-production-api/marketing_production/cli.py::_run_shadow
+    tests:
+    - services/marketing-production-api/tests/test_provider.py::test_cli_brief_shadow_writes_metadata_report
+    status: ใช้งานในโค้ด
+  - id: FL-078
+    name: วัดผลแคมเปญ 20 ชุด
+    actor: ผู้ดูแล
+    trigger: python -m marketing_production.scripts.benchmark
+    steps:
+    - รัน 20 แคมเปญ
+    - สรุปผล
+    - พิมพ์รายงาน
+    result: ได้ผล benchmark
+    exceptions: []
+    details:
+    - ไม่เรียก AI
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/marketing-production-api/marketing_production/scripts/benchmark.py::run_benchmark
+    tests:
+    - services/marketing-production-api/tests/test_benchmark.py::test_twenty_campaign_benchmark_has_zero_model_calls
+    status: ใช้งานในโค้ด
+- id: M14
+  name: หน้าเว็บ
+  purpose: ทำ landing page แบบ static ให้คนตรวจ ไม่ deploy เอง
+  flows:
+  - id: FL-079
+    name: สร้างหน้า landing page
+    actor: ผู้ใช้ CLI หรือระบบอื่นผ่าน API
+    trigger: python -m web_production.cli build [--asset-root] หรือ POST /v1/web/pages
+    steps:
+    - ตรวจคำขอ
+    - เรนเดอร์ HTML และ CSS
+    - QA ด้านการเข้าถึงและ responsive
+    - เขียนแพ็กเกจ manifest และ trace
+    result: ได้ไฟล์หน้าเว็บ
+    exceptions:
+    - คำขอผิด → 422
+    - key เดิม input ต่าง → 409
+    - ข้อผิดพลาด engine → 500
+    - HTML เดิมถูกแก้ → ปฏิเสธตอน replay
+    - QA ไม่ผ่าน → ลบไฟล์และบันทึก trace
+    details:
+    - ความกว้างเนื้อหาสูงสุด 1120px
+    - ไม่ deploy (deploy_supported false)
+    - ข้อความถูก escape
+    - เก็บที่ WEB_PRODUCTION_OUTPUT_ROOT (.runtime/web-production)
+    rules: []
+    data:
+    - โฟลเดอร์หน้าเว็บ (เขียน)
+    screens: []
+    api:
+    - POST /v1/web/pages
+    code:
+    - services/web-production-api/web_production/jobs.py::run_page_job
+    - services/web-production-api/web_production/main.py::create_page
+    tests:
+    - services/web-production-api/tests/test_cli.py::test_cli_build_prints_json_result
+    - services/web-production-api/tests/test_api.py::test_health_and_page_contract
+    - services/web-production-api/tests/test_api.py::test_api_maps_conflict_and_invalid_page
+    - services/web-production-api/tests/test_jobs.py::test_tampered_html_is_rejected_on_replay
+    status: ใช้งานในโค้ด
+  - id: FL-080
+    name: สร้างหน้าเว็บจาก brief (AI)
+    actor: ผู้ใช้ CLI
+    trigger: python -m web_production.cli brief
+    steps:
+    - รับ {page_id, brief, locale}
+    - AI เสนอเนื้อหา
+    - ตรวจว่าอยู่ใน brief
+    - สร้างหน้าโดย engine ใส่ลิงก์เอง
+    result: ได้หน้าเว็บ
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - ข้อมูลไม่พอ → needs_input (exit 4)
+    - brief ขอ markup ลิงก์ หรือ path → ปฏิเสธก่อนเรียก AI
+    details:
+    - locale เริ่มต้น th-TH
+    - ต้องมี provider config โหมด live และ token; ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/web-production-api/web_production/cli.py::_run_brief
+    tests:
+    - services/web-production-api/tests/test_provider.py::test_grounded_brief_is_complete_with_engine_owned_links
+    - services/web-production-api/tests/test_provider.py::test_cli_brief_refuses_shadow_config
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-081
+    name: ประเมิน AI ของหน้าเว็บ (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: python -m web_production.cli brief-shadow
+    steps:
+    - อ่านชุดทดสอบ
+    - เรียกโมเดล
+    - ตรวจ gate
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่ผ่าน → exit ไม่เป็น 0
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/web-production-api/web_production/cli.py::_run_shadow
+    tests:
+    - services/web-production-api/tests/test_provider.py::test_cli_brief_shadow_writes_metadata_only_report
+    status: ใช้งานในโค้ด
+  - id: FL-082
+    name: วัดผลหน้าเว็บ 20 หน้า
+    actor: ผู้ดูแล
+    trigger: python -m web_production.scripts.benchmark
+    steps:
+    - รัน 20 หน้า
+    - เทียบความคงที่
+    - พิมพ์รายงาน
+    result: ได้ผล benchmark
+    exceptions: []
+    details:
+    - ไม่เรียก AI
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/web-production-api/web_production/scripts/benchmark.py::run_benchmark
+    tests:
+    - services/web-production-api/tests/test_benchmark.py::test_twenty_page_benchmark_is_deterministic
+    status: ใช้งานในโค้ด
+- id: M15
+  name: ขั้นตอนงาน (workflow)
+  purpose: เขียนผังขั้นตอนงานเป็นเอกสารและ BPMN โดยไม่สั่งให้ทำจริง
+  flows:
+  - id: FL-083
+    name: สร้างแผนขั้นตอนงาน
+    actor: ผู้ใช้ CLI หรือระบบอื่นผ่าน API
+    trigger: python -m workflow_production.cli build หรือ POST /v1/workflows/plans
+    steps:
+    - ตรวจผังขั้นตอนและบทบาท
+    - เรียงลำดับแบบ topological
+    - ทำเอกสารและ BPMN
+    - QA และเขียน manifest กับ trace
+    result: ได้แผนงาน เอกสาร และไฟล์ BPMN
+    exceptions:
+    - คำขอผิด → 422
+    - key เดิม input ต่าง → 409
+    - ภายใน → 500
+    - ไฟล์เดิมถูกแก้ → ปฏิเสธ
+    - QA ไม่ผ่าน → ลบไฟล์
+    details:
+    - เป็นแผนอย่างเดียว ไม่สั่งงานภายนอก (external_effects false)
+    - เก็บที่ WORKFLOW_PRODUCTION_OUTPUT_ROOT (.runtime/workflow-production)
+    rules: []
+    data:
+    - โฟลเดอร์แผนงาน (เขียน)
+    screens: []
+    api:
+    - POST /v1/workflows/plans
+    code:
+    - services/workflow-production-api/workflow_production/jobs.py::run_workflow_job
+    - services/workflow-production-api/workflow_production/main.py::create_workflow_plan
+    tests:
+    - services/workflow-production-api/tests/test_cli.py::test_cli_build_prints_json_result
+    - services/workflow-production-api/tests/test_api.py::test_health_and_workflow_contract
+    - services/workflow-production-api/tests/test_api.py::test_api_maps_conflict_and_invalid_workflow
+    - services/workflow-production-api/tests/test_render.py::test_plan_is_topological_and_plan_only
+    status: ใช้งานในโค้ด
+  - id: FL-084
+    name: ให้ AI ร่างผังจากคำบรรยาย
+    actor: ผู้ใช้ CLI
+    trigger: python -m workflow_production.cli brief
+    steps:
+    - รับ {workflow_id, brief, locale, allowed_roles}
+    - AI เสนอขั้นตอน
+    - ตรวจบทบาท วงวน และชนิดขั้น
+    - เขียน proposal
+    - คนกรอก form_values แล้วค่อย build
+    result: ได้ร่างผังไว้ build
+    exceptions:
+    - ไม่มี config → provider_not_configured
+    - config เป็น shadow → shadow_mode_only
+    - อนุมัติโดยบทบาทไม่รู้จัก → ไม่นับว่าครบ
+    details:
+    - ต้องมี provider config โหมด live และ token; ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only
+    - AI ไม่เสนอจุดตัดสินใจหรือ timer
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/workflow-production-api/workflow_production/cli.py::_run_brief
+    tests:
+    - services/workflow-production-api/tests/test_provider.py::test_complete_proposal_builds_once_form_values_are_filled
+    - services/workflow-production-api/tests/test_provider.py::test_cli_brief_refuses_shadow_config
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-085
+    name: ประเมิน AI ของ workflow (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: python -m workflow_production.cli brief-shadow
+    steps:
+    - อ่านชุดทดสอบ
+    - เรียกโมเดล
+    - ตรวจ gate
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ตั้งค่าหรือไฟล์ผิด → exit 2
+    - ไม่ผ่าน gate → exit 6
+    details:
+    - 'AI: เรียกครั้งละไม่เกิน 30 วินาที ทั้งงาน 120 วินาที ไม่เกิน 2 ครั้งต่องาน (นับใน ledger)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/workflow-production-api/workflow_production/cli.py::_run_shadow
+    tests:
+    - services/workflow-production-api/tests/test_provider.py::test_cli_brief_shadow_writes_metadata_only_report
+    status: ใช้งานในโค้ด
+  - id: FL-086
+    name: วัดผล workflow 20 ชุด
+    actor: ผู้ดูแล
+    trigger: python -m workflow_production.scripts.benchmark
+    steps:
+    - รัน 20 ผัง
+    - เทียบความคงที่
+    - พิมพ์รายงาน
+    result: ได้ผล benchmark
+    exceptions: []
+    details:
+    - ไม่เรียก AI
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/workflow-production-api/workflow_production/scripts/benchmark.py::run_benchmark
+    tests:
+    - services/workflow-production-api/tests/test_benchmark.py::test_twenty_workflow_benchmark_is_deterministic
+    status: ใช้งานในโค้ด
+- id: M16
+  name: 'วิดีโอ: ตัดต่อผ่านเว็บ'
+  purpose: อัปโหลดวิดีโอ ถอดเสียง เลือกช่วง ใส่คำบรรยาย และเรนเดอร์คลิป
+  flows:
+  - id: FL-087
+    name: ดูรายการโปรเจกต์วิดีโอ
+    actor: ผู้ตัดต่อ
+    trigger: เปิดหน้าแรกของเว็บวิดีโอ
+    steps:
+    - หน้าเว็บเรียกรายการโปรเจกต์
+    - แสดงรายการ
+    - กดเข้าโปรเจกต์
+    result: เห็นโปรเจกต์ล่าสุด
+    exceptions:
+    - ติดต่อ API ไม่ได้ → แสดงข้อความผิดพลาด
+    details:
+    - คืนสูงสุด 100 (ค่าเริ่มต้น 50)
+    - การอ่านไม่ต้องใช้ token
+    rules: []
+    data:
+    - Project (อ่าน)
+    screens:
+    - apps/video-postproduction-web/app/page.tsx
+    api:
+    - GET /api/v1/projects
+    - GET /api/v1/projects/{project_id}
+    code:
+    - services/video-postproduction-api/video_postproduction/api/routes.py::list_projects
+    - apps/video-postproduction-web/components/project-list.tsx::ProjectList
+    tests:
+    - services/video-postproduction-api/tests/test_api_projects.py::test_projects_can_be_listed_and_fetched
+    status: ใช้งานในโค้ด
+  - id: FL-088
+    name: สร้างโปรเจกต์และอัปโหลดวิดีโอ
+    actor: ผู้ตัดต่อ
+    trigger: หน้า /new กรอกชื่อ เลือกคุณภาพถอดเสียง และไฟล์
+    steps:
+    - ดูว่าเครื่องถอดเสียงรองรับคุณภาพใด
+    - สร้างโปรเจกต์
+    - อัปโหลดและตรวจไฟล์
+    - บันทึก asset และงาน
+    - ส่งเข้าคิว
+    result: ได้โปรเจกต์และงานที่รอประมวลผล (ตอบ 202)
+    exceptions:
+    - ไม่ตั้ง token → auth_not_configured (503)
+    - token ผิด → 401
+    - ถี่เกิน → rate_limited (429)
+    - โควตาถอดเสียง 200 งานต่อวัน รีเซ็ต 00:00 UTC → transcription_budget_exhausted (429)
+    - asset_filename_required (400)
+    - asset_type_not_supported (415)
+    - asset_too_large (413)
+    - asset_not_readable (422)
+    - asset_storage_error
+    - คุณภาพไม่รองรับ → transcription_quality_unsupported (422)
+    - คิวล่ม → job_queue_unavailable (503)
+    details:
+    - ชื่อไม่เกิน 200 หมายเหตุไม่เกิน 10,000
+    - ไฟล์ mp4, mov, webm, mkv ไม่เกิน 2 GiB
+    - เลือก fast หรือ accurate ได้เฉพาะเมื่อใช้ faster_whisper
+    - ต้องส่ง token VIDEO_EDITOR_API_TOKEN ที่ตั้งค่าแล้ว เว้นแต่เปิดโหมด allow_unauthenticated (compose เปิดไว้เป็นค่าเริ่มต้น)
+    - เขียนได้ไม่เกิน 60 ครั้งต่อนาทีต่อผู้เรียก
+    - หน้าเว็บไม่ส่ง token
+    rules: []
+    data:
+    - Project, MediaAsset, ProcessingJob, ProcessingStage (เขียน)
+    - ที่เก็บไฟล์ (เขียน)
+    screens:
+    - apps/video-postproduction-web/app/new/page.tsx
+    api:
+    - GET /api/v1/transcription/capabilities
+    - POST /api/v1/projects
+    - POST /api/v1/projects/{project_id}/assets
+    code:
+    - services/video-postproduction-api/video_postproduction/api/routes.py::create_project_route
+    - services/video-postproduction-api/video_postproduction/api/routes.py::upload_asset_route
+    - services/video-postproduction-api/video_postproduction/api/services.py::upload_asset
+    - apps/video-postproduction-web/components/project-create-form.tsx::ProjectCreateForm
+    tests:
+    - services/video-postproduction-api/tests/test_api_upload.py::test_upload_returns_job_without_waiting_for_transcription
+    - services/video-postproduction-api/tests/test_api_upload.py::test_upload_rejects_unsupported_type_with_shared_error
+    - services/video-postproduction-api/tests/test_api_projects.py::test_create_project_returns_project_id
+    - services/video-postproduction-api/tests/test_api_projects.py::test_configured_api_token_protects_project_creation
+    - services/video-postproduction-api/tests/test_write_limits.py::test_uploads_stop_when_the_daily_transcription_budget_is_spent
+    status: ใช้งานในโค้ด
+  - id: FL-089
+    name: ประมวลผลวิดีโอหลังอัปโหลด (probe และถอดเสียง)
+    actor: worker
+    trigger: งานในคิว Celery
+    steps:
+    - ตรวจข้อมูลไฟล์ด้วย ffprobe
+    - ถอดเสียง
+    - บันทึก transcript
+    - สร้าง EDL เริ่มต้น
+    - อัปเดตสถานะงาน
+    result: โปรเจกต์มี transcript และ EDL พร้อมแก้
+    exceptions:
+    - ขั้นตอนล้ม → บันทึกข้อผิดพลาดที่ไม่มีข้อมูลลับ ให้ retry
+    - ผล transcript ผิดรูป → ข้อผิดพลาดเฉพาะ
+    - ข้อผิดพลาดไม่คาด → รายงาน Sentry ถ้าตั้ง DSN
+    details:
+    - fast ใช้โมเดล small, accurate ใช้ medium
+    - provider faster_whisper (ค่าเริ่มต้น) หรือ openai_compatible
+    - 'EDL เริ่มต้น: 10 วินาทีแรก ครอปกลาง 9:16 1080x1920 คำบรรยายแบบ minimal'
+    - ส่งงานเฉพาะ id เข้าคิว
+    - ไฟล์เดิมไม่เข้าคิวซ้ำ
+    rules: []
+    data:
+    - MediaAsset, ProcessingJob, ProcessingStage, Transcript, TranscriptSegment, EDL (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/video-postproduction-api/video_postproduction/jobs/tasks.py::run_stage
+    - services/video-postproduction-api/video_postproduction/jobs/stages.py::StageRunner
+    - services/video-postproduction-api/video_postproduction/jobs/queue.py::CeleryJobQueue
+    tests:
+    - services/video-postproduction-api/tests/test_stage_runner.py::test_failed_stage_records_safe_error_and_can_retry
+    - services/video-postproduction-api/tests/test_stage_runner.py::test_transcription_passes_configured_language_to_provider
+    - services/video-postproduction-api/tests/test_job_queue.py::test_pipeline_is_idempotent_for_same_fingerprint
+    status: ใช้งานในโค้ด
+  - id: FL-090
+    name: ติดตามงานและดูสื่อของโปรเจกต์
+    actor: ผู้ตัดต่อ
+    trigger: เปิด /projects/{projectId}
+    steps:
+    - โหลดโปรเจกต์ asset และงานล่าสุด
+    - สอบสถานะงานทุก 2 วินาที
+    - เล่นวิดีโอต้นฉบับ
+    - เมื่อเสร็จโหลด transcript และ EDL
+    result: เห็นสถานะและเนื้อหาของโปรเจกต์
+    exceptions:
+    - ยังไม่มีงาน → job_not_ready (409)
+    - transcript ยังไม่พร้อม → transcript_not_ready (409)
+    - EDL ยังไม่พร้อม → edl_not_ready (409)
+    - ไฟล์หาย → asset_file_not_found (404)
+    details:
+    - อ่านได้โดยไม่ต้องใช้ token
+    rules: []
+    data:
+    - MediaAsset, ProcessingJob, Transcript, EDL (อ่าน)
+    screens:
+    - apps/video-postproduction-web/app/projects/[projectId]/page.tsx
+    api:
+    - GET /api/v1/projects/{project_id}/assets
+    - GET /api/v1/projects/{project_id}/assets/{asset_id}
+    - GET /api/v1/projects/{project_id}/assets/{asset_id}/stream
+    - GET /api/v1/projects/{project_id}/jobs/latest
+    - GET /api/v1/jobs/{job_id}
+    - GET /api/v1/projects/{project_id}/transcript
+    - GET /api/v1/projects/{project_id}/edl
+    code:
+    - services/video-postproduction-api/video_postproduction/api/routes.py::get_latest_project_job_route
+    - services/video-postproduction-api/video_postproduction/api/routes.py::stream_asset_route
+    - apps/video-postproduction-web/components/project-editor.tsx::ProjectEditor
+    tests:
+    - services/video-postproduction-api/tests/test_api_upload.py::test_project_assets_can_be_discovered_after_upload
+    - services/video-postproduction-api/tests/test_api_upload.py::test_latest_project_job_can_be_discovered_after_upload
+    - services/video-postproduction-api/tests/test_api_transcript.py::test_transcript_not_ready_is_explicit
+    status: ใช้งานในโค้ด
+  - id: FL-091
+    name: ลองงานที่ล้มใหม่
+    actor: ผู้ตัดต่อ
+    trigger: ปุ่มลองใหม่ หรือ POST /api/v1/jobs/{job_id}/retry
+    steps:
+    - ตรวจว่างานลองใหม่ได้
+    - ตั้งขั้นตอนกลับเป็นรอ
+    - ส่งเข้าคิว
+    result: งานกลับมาทำต่อ
+    exceptions:
+    - ไม่ตั้ง token → auth_not_configured (503)
+    - token ผิด → 401
+    - ถี่เกิน → rate_limited (429)
+    - job_not_retryable (409)
+    - โควตาถอดเสียง 200 งานต่อวัน รีเซ็ต 00:00 UTC → transcription_budget_exhausted (429)
+    details:
+    - ค่าเริ่มต้นขั้น transcribe
+    - ลองได้ไม่เกิน 3 ครั้งต่อขั้น
+    rules: []
+    data:
+    - ProcessingJob, ProcessingStage (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/jobs/{job_id}/retry
+    code:
+    - services/video-postproduction-api/video_postproduction/api/routes.py::retry_job_route
+    - services/video-postproduction-api/video_postproduction/jobs/stages.py::StageRunner
+    tests:
+    - services/video-postproduction-api/tests/test_stage_runner.py::test_failed_stage_records_safe_error_and_can_retry
+    status: ใช้งานในโค้ด
+  - id: FL-092
+    name: ถอดเสียงใหม่แบบแม่นยำ
+    actor: ผู้ตัดต่อ
+    trigger: ปุ่มถอดเสียงแม่นยำในหน้าโปรเจกต์
+    steps:
+    - ตรวจว่าเดิมเป็น fast และเสร็จแล้ว
+    - สร้างงานใหม่ด้วยโมเดล medium
+    - ส่งเข้าคิว
+    result: ได้ transcript ที่แม่นกว่า (ตอบ 202)
+    exceptions:
+    - ไม่ตั้ง token → auth_not_configured (503)
+    - token ผิด → 401
+    - ถี่เกิน → rate_limited (429)
+    - transcription_not_fast (409)
+    - transcript_not_ready
+    - fast_transcript_not_found
+    - transcription_in_progress
+    - job_queue_unavailable (503) และคืนสถานะโปรเจกต์
+    - ผู้ให้บริการไม่ใช่แบบในเครื่อง → ปฏิเสธ
+    details:
+    - โควตาถอดเสียง 200 งานต่อวัน รีเซ็ต 00:00 UTC → transcription_budget_exhausted (429)
+    rules: []
+    data:
+    - Project, ProcessingJob (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/projects/{project_id}/assets/{asset_id}/transcribe-accurately
+    code:
+    - services/video-postproduction-api/video_postproduction/api/routes.py::retranscribe_accurately_route
+    - services/video-postproduction-api/video_postproduction/api/services.py::enqueue_accurate_retranscription
+    tests:
+    - services/video-postproduction-api/tests/test_api_upload.py::test_fast_transcript_can_be_retranscribed_accurately
+    - services/video-postproduction-api/tests/test_api_upload.py::test_accurate_retranscription_rejects_nonlocal_provider
+    - services/video-postproduction-api/tests/test_api_upload.py::test_accurate_retranscription_queue_failure_restores_project_state
+    status: ใช้งานในโค้ด
+  - id: FL-093
+    name: บันทึกช่วงตัดและคำบรรยาย (EDL)
+    actor: ผู้ตัดต่อ
+    trigger: เลือกช่วงจาก transcript เลือกรูปแบบภาพและสไตล์คำบรรยาย แล้วบันทึก
+    steps:
+    - ตั้งเวลาเริ่มและจบ
+    - เลือก 9:16 หรือ 16:9
+    - เลือกคำบรรยาย minimal, bold, karaoke, emphasis
+    - ตรวจ EDL
+    - บันทึกเป็นเวอร์ชันใหม่
+    result: ได้ EDL เวอร์ชันถัดไป
+    exceptions:
+    - ไม่ตั้ง token → auth_not_configured (503)
+    - token ผิด → 401
+    - ถี่เกิน → rate_limited (429)
+    - edl_project_mismatch
+    - edl_asset_not_found
+    - edl_invalid (422) เช่น จบก่อนเริ่มหรือเกินความยาวไฟล์
+    details:
+    - ทุกครั้งสร้างเวอร์ชันใหม่ ไม่ทับของเดิม
+    rules: []
+    data:
+    - EDL (เขียน)
+    screens: []
+    api:
+    - PATCH /api/v1/projects/{project_id}/edl
+    code:
+    - services/video-postproduction-api/video_postproduction/api/routes.py::update_edl_route
+    - apps/video-postproduction-web/lib/transcript-range.ts::rangeStartingAt
+    - apps/video-postproduction-web/lib/output-format.ts::OUTPUT_FORMATS
+    tests:
+    - services/video-postproduction-api/tests/test_api_render.py::test_edl_update_enqueue_and_render_output_routes
+    - services/video-postproduction-api/tests/test_edl_contract.py::test_edl_rejects_end_before_start
+    - apps/video-postproduction-web/lib/output-format.test.ts::builds the vertical center-crop patch
+    status: ใช้งานในโค้ด
+  - id: FL-094
+    name: ตัดช่วงเงียบและคำเติม
+    actor: ผู้เรียก API
+    trigger: POST /api/v1/projects/{project_id}/edl/silence-cut
+    steps:
+    - อ่าน EDL และ transcript ล่าสุด
+    - ตัดช่วงว่างและคำเติมแบบกฎตายตัว
+    - บันทึก EDL เวอร์ชันใหม่
+    result: ได้ EDL ที่เหลือเฉพาะช่วงพูด
+    exceptions:
+    - ไม่ตั้ง token → auth_not_configured (503)
+    - token ผิด → 401
+    - ถี่เกิน → rate_limited (429)
+    - edl_not_ready, transcript_not_ready (409)
+    - silence_cut_no_speech, silence_cut_invalid, edl_invalid (422)
+    details:
+    - min_gap_s ค่าเริ่มต้น 0.6 (0.1-5.0)
+    - padding 0.15 (0-1)
+    - remove_fillers เปิดเป็นค่าเริ่มต้น
+    - ยังไม่มีปุ่มในหน้าเว็บ
+    rules: []
+    data:
+    - EDL (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/projects/{project_id}/edl/silence-cut
+    code:
+    - services/video-postproduction-api/video_postproduction/api/routes.py::silence_cut_route
+    - services/video-postproduction-api/video_postproduction/silence.py::silence_cut
+    tests:
+    - services/video-postproduction-api/tests/test_api_silence_cut.py::test_silence_cut_route_saves_next_edl_version
+    - services/video-postproduction-api/tests/test_api_silence_cut.py::test_silence_cut_route_reports_no_speech
+    status: ใช้งานในโค้ด
+  - id: FL-095
+    name: เรนเดอร์คลิป
+    actor: ผู้ตัดต่อ
+    trigger: ปุ่มเรนเดอร์ในหน้าโปรเจกต์ หรือ POST renders
+    steps:
+    - ใช้ EDL ที่ระบุหรือล่าสุด
+    - เข้าคิว
+    - worker ตรวจแผนเวลาและเรนเดอร์ด้วย ffmpeg พร้อมคำบรรยาย
+    - ตรวจไฟล์และบันทึกแบบ atomic
+    - เขียน trace และคู่มือ
+    result: ได้ไฟล์วิดีโอที่เรนเดอร์
+    exceptions:
+    - ไม่ตั้ง token → auth_not_configured (503)
+    - token ผิด → 401
+    - ถี่เกิน → rate_limited (429)
+    - edl_not_ready (409)
+    - render_request_invalid (422)
+    - job_queue_unavailable (503)
+    - ความสามารถที่ไม่รองรับ → งานล้มก่อนรัน ffmpeg
+    details:
+    - ตอบ 202 แล้วหน้าเว็บสอบทุก 2 วินาที
+    - คำบรรยายฝังจาก transcript
+    - หลายคลิปต่อกันได้
+    - งานเดิมไม่เรนเดอร์ซ้ำ
+    rules: []
+    data:
+    - RenderOutput, ProcessingJob (เขียน)
+    - ที่เก็บไฟล์ (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/projects/{project_id}/renders
+    - GET /api/v1/renders/{render_id}
+    code:
+    - services/video-postproduction-api/video_postproduction/api/routes.py::enqueue_render_route
+    - services/video-postproduction-api/video_postproduction/render/service.py::RenderService
+    tests:
+    - services/video-postproduction-api/tests/test_api_render.py::test_edl_update_enqueue_and_render_output_routes
+    - services/video-postproduction-api/tests/test_render_service.py::test_render_service_stores_output_and_persists_record
+    - services/video-postproduction-api/tests/test_render_service.py::test_run_job_does_not_render_the_same_output_twice
+    status: ใช้งานในโค้ด
+  - id: FL-096
+    name: ดูตัวอย่างและดาวน์โหลดคลิป
+    actor: ผู้ตัดต่อ
+    trigger: ปุ่มดูหรือดาวน์โหลดเมื่อเรนเดอร์เสร็จ
+    steps:
+    - ตรวจสถานะ
+    - ส่งไฟล์แบบ stream หรือ download
+    result: ได้คลิป
+    exceptions:
+    - ยังไม่เสร็จ → render_not_ready (409)
+    - render_not_found, render_file_not_found (404)
+    details:
+    - ไม่ต้องใช้ token
+    rules: []
+    data:
+    - RenderOutput (อ่าน)
+    screens: []
+    api:
+    - GET /api/v1/renders/{render_id}/stream
+    - GET /api/v1/renders/{render_id}/download
+    code:
+    - services/video-postproduction-api/video_postproduction/api/routes.py::_render_file_response
+    tests:
+    - services/video-postproduction-api/tests/test_api_render.py::test_edl_update_enqueue_and_render_output_routes
+    status: ใช้งานในโค้ด
+  - id: FL-097
+    name: ส่งออก timeline ให้โปรแกรมตัดต่อ
+    actor: ผู้เรียก API
+    trigger: POST /api/v1/projects/{project_id}/exports
+    steps:
+    - อ่าน EDL และแผนเวลา
+    - เขียน CMX3600, FCPXML, OTIO และคำบรรยาย
+    - เขียนคู่มือและ trace
+    result: ได้ชุดไฟล์สำหรับ Resolve หรือ FCP (ตอบ 201)
+    exceptions:
+    - ไม่ตั้ง token → auth_not_configured (503)
+    - token ผิด → 401
+    - ถี่เกิน → rate_limited (429)
+    - edl_not_found, edl_source_missing (404)
+    - edl_invalid, timeline_unsupported, export_write_failed (422)
+    details:
+    - ยังไม่มี transcript → ข้ามคำบรรยายและเตือน captions_skipped_transcript_not_ready
+    - ยังไม่มีปุ่มในหน้าเว็บ
+    rules: []
+    data:
+    - EDL, Transcript (อ่าน)
+    - ไฟล์ส่งออก (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/projects/{project_id}/exports
+    code:
+    - services/video-postproduction-api/video_postproduction/exports.py::ExportService
+    - services/video-postproduction-api/video_postproduction/api/routes.py::export_timeline_route
+    tests:
+    - services/video-postproduction-api/tests/test_job_trace.py::test_export_service_writes_bundle_for_multi_clip_edl
+    - services/video-postproduction-api/tests/test_job_trace.py::test_export_history_and_job_file_routes
+    status: ใช้งานในโค้ด
+  - id: FL-098
+    name: ดูประวัติงานและดาวน์โหลดไฟล์งาน
+    actor: ผู้เรียก API
+    trigger: GET history และ GET jobs/{job_name}/files/{filename}
+    steps:
+    - อ่านประวัติแบบ metadata เรียงใหม่สุดก่อน
+    - เลือกไฟล์ตามรายการอนุญาต
+    - ดาวน์โหลด
+    result: ได้ประวัติและไฟล์ trace คู่มือ หรือ timeline
+    exceptions:
+    - ชื่อไฟล์นอกรายการ → job_file_not_found (404)
+    details:
+    - ประวัติไม่มีข้อความจาก transcript
+    - อ่านได้โดยไม่ต้องใช้ token
+    rules: []
+    data:
+    - ไฟล์งาน (อ่าน)
+    screens: []
+    api:
+    - GET /api/v1/projects/{project_id}/history
+    - GET /api/v1/projects/{project_id}/jobs/{job_name}/files/{filename}
+    code:
+    - services/video-postproduction-api/video_postproduction/api/routes.py::project_history_route
+    - services/video-postproduction-api/video_postproduction/api/routes.py::job_file_route
+    tests:
+    - services/video-postproduction-api/tests/test_job_trace.py::test_export_history_and_job_file_routes
+    status: ใช้งานในโค้ด
+  - id: FL-099
+    name: กู้งานที่ค้างเพราะ worker ตาย
+    actor: ระบบ
+    trigger: ฟังก์ชัน recover_stale_jobs (ยังไม่มีตัวเรียกในโค้ดที่รัน)
+    steps:
+    - หางานที่ค้างเกิน lease
+    - ตั้งเป็นรอลองใหม่
+    - บันทึกเหตุ job_lease_expired
+    result: งานค้างกลับมาลองได้
+    exceptions: []
+    details:
+    - lease 900 วินาที
+    - มีเฉพาะฟังก์ชันกับเทสต์ ไม่มี schedule หรือ route เรียก
+    rules: []
+    data:
+    - ProcessingJob (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/video-postproduction-api/video_postproduction/jobs/recovery.py::recover_stale_jobs
+    tests:
+    - services/video-postproduction-api/tests/test_stage_runner.py::test_recover_stale_running_job
+    status: ปิดไว้ / รอเงื่อนไข
+- id: M17
+  name: 'วิดีโอ: คำสั่งเสริม'
+  purpose: เสนอช่วงเด่นและจัดการเสียง คำบรรยาย โลโก้ ของไฟล์วิดีโอ
+  flows:
+  - id: FL-100
+    name: ให้ระบบเสนอช่วงเด่น (highlights)
+    actor: ผู้ใช้ CLI
+    trigger: video-highlights propose --request --provider-config --budget-root --output
+    steps:
+    - อ่านคำขอและ transcript
+    - ถ้าระบุช่วงเองไม่ต้องใช้ AI ถ้าเป็น brief ให้ AI เลือก
+    - แปลงเป็นขอบ segment จริง
+    - เขียนข้อเสนอรอการยืนยัน
+    result: ได้ข้อเสนอคลิป ยังไม่เรนเดอร์
+    exceptions:
+    - config ผิด → exit 2
+    - เสนอไม่ได้ → exit 1
+    - ไม่มี config → provider_not_configured
+    - โหมด shadow → ปฏิเสธ
+    - transcript เป็น private → ไม่ส่งให้โมเดล
+    - ยาวเกิน → ปฏิเสธ ไม่ตัดทิ้ง
+    details:
+    - ไม่เกิน 10 คลิป คลิปละไม่เกิน 180 วินาที ชื่อไม่เกิน 80
+    - transcript และ brief ไม่ลง log
+    - ไม่มีคำสั่งหรือ route สร้าง EDL จากข้อเสนอที่ยืนยันแล้ว
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/video-postproduction-api/video_postproduction/highlights/cli.py::_run_propose
+    - services/video-postproduction-api/video_postproduction/highlights/engine.py::build_proposal
+    tests:
+    - services/video-postproduction-api/tests/test_highlights.py::test_structured_route_runs_for_private_projects_without_dispatch
+    - services/video-postproduction-api/tests/test_highlights.py::test_brief_route_without_config_is_provider_not_configured
+    - services/video-postproduction-api/tests/test_highlights.py::test_private_transcripts_are_never_dispatched
+    status: ใช้งานในโค้ด
+  - id: FL-101
+    name: ประเมิน AI เลือกช่วงเด่น (brief-shadow)
+    actor: ผู้ดูแล
+    trigger: video-highlights brief-shadow
+    steps:
+    - อ่านชุดทดสอบ
+    - เรียกโมเดล
+    - ตรวจ gate
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่ผ่าน → exit 1
+    details:
+    - ต้องมี provider config
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/video-postproduction-api/video_postproduction/highlights/cli.py::_run_shadow
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-102
+    name: ตรวจไฟล์ artifact ของวิดีโอ
+    actor: ผู้ใช้ CLI
+    trigger: video-postproduction-pipeline validate
+    steps:
+    - อ่าน JSON
+    - ตรวจสัญญา
+    - พิมพ์ผล
+    result: รู้ว่าไฟล์ถูกต้อง
+    exceptions:
+    - ไม่ผ่านหรืออ่านไม่ได้ → exit 2
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/video-postproduction/video_postpipeline/cli.py::main
+    tests:
+    - services/video-postproduction/tests/test_cli.py::test_validate_accepts_a_valid_artifact
+    - services/video-postproduction/tests/test_cli.py::test_validate_rejects_an_invalid_artifact_with_exit_code_2
+    status: ใช้งานในโค้ด
+  - id: FL-103
+    name: ทำไฟล์คำบรรยาย SRT/VTT
+    actor: ผู้ใช้ CLI
+    trigger: video-postproduction-pipeline subtitles --format srt|vtt|both
+    steps:
+    - อ่าน transcript artifact
+    - ตัดบรรทัด
+    - เขียนไฟล์ตาม id ของ transcript
+    result: ได้ .srt และ/หรือ .vtt
+    exceptions:
+    - รูปแบบไม่รู้จัก → ปฏิเสธ
+    details:
+    - รันซ้ำได้ไบต์เดิม
+    - ข้อความยาวไม่มีช่องว่างถูกตัดบังคับ
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/video-postproduction/video_postpipeline/cli.py::main
+    tests:
+    - services/video-postproduction/tests/test_cli.py::test_subtitles_command_writes_requested_formats
+    - services/video-postproduction/tests/test_subtitles.py::test_repeated_rendering_is_byte_identical
+    status: ใช้งานในโค้ด
+  - id: FL-104
+    name: ดึงเสียงออกจากวิดีโอ
+    actor: ผู้ใช้ CLI
+    trigger: video-postproduction-pipeline extract-audio
+    steps:
+    - อ่านวิดีโอ
+    - แปลงเป็น WAV หรือ MP3
+    - สำหรับ WAV เขียน manifest audio-batch.v1
+    result: ได้ไฟล์เสียง
+    exceptions:
+    - input ผิด → exit 2
+    - ffmpeg หรือไฟล์สื่อผิด → exit 4
+    details:
+    - WAV มี manifest, MP3 เป็นตัวอย่างฟัง
+    - timeout 120 วินาที
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/video-postproduction/video_postpipeline/cli.py::main
+    tests:
+    - services/video-postproduction/tests/test_audio_extract.py::test_extract_wav_publishes_conforming_audio_batch_manifest
+    - services/video-postproduction/tests/test_audio_extract.py::test_extract_mp3_is_a_preview_without_batch_manifest
+    status: ใช้งานในโค้ด
+  - id: FL-105
+    name: ใส่เสียงมาสเตอร์กลับเข้าวิดีโอ
+    actor: ผู้ใช้ CLI
+    trigger: video-postproduction-pipeline replace-audio
+    steps:
+    - ตรวจเสียงมาสเตอร์
+    - แทนเสียงเดิม
+    - ตรวจผล
+    - เขียน manifest video-remux.v1 และ trace
+    result: ได้วิดีโอเสียงใหม่
+    exceptions:
+    - input ผิด → exit 2
+    - ffmpeg หรือไฟล์สื่อผิด → exit 4
+    details:
+    - เสียงสั้นกว่าจะเติมให้เท่าวิดีโอ
+    - timeout 600 วินาที
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/video-postproduction/video_postpipeline/cli.py::main
+    tests:
+    - services/video-postproduction/tests/test_audio_replace.py::test_cli_replace_audio
+    - services/video-postproduction/tests/test_audio_replace.py::test_short_master_is_padded_to_video_length
+    status: ใช้งานในโค้ด
+  - id: FL-106
+    name: ซ้อนภาพหรือโลโก้บนวิดีโอ
+    actor: ผู้ใช้ CLI
+    trigger: video-postproduction-pipeline overlay
+    steps:
+    - อ่านวิดีโอและภาพ
+    - คำนวณตำแหน่งและขนาด
+    - เรนเดอร์
+    - เขียน manifest video-overlay.v1 และ trace
+    result: ได้วิดีโอมีภาพซ้อน
+    exceptions:
+    - input ผิด → exit 2
+    - ffmpeg หรือไฟล์สื่อผิด → exit 4
+    - ตำแหน่งผิด → ปฏิเสธและบันทึก trace
+    details:
+    - ตำแหน่งเริ่มต้น bottom-right กว้าง 0.2 ของวิดีโอ ขอบ 24px
+    - คงเสียงเดิม
+    - timeout 1800 วินาที
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/video-postproduction/video_postpipeline/cli.py::main
+    tests:
+    - services/video-postproduction/tests/test_overlay.py::test_cli_overlay
+    - services/video-postproduction/tests/test_overlay.py::test_overlay_rejects_bad_placement
+    status: ใช้งานในโค้ด
+  - id: FL-107
+    name: ทำคำขอเอกสารถอดความจาก transcript
+    actor: ผู้ใช้ CLI
+    trigger: video-postproduction-pipeline transcript-request
+    steps:
+    - อ่าน transcript
+    - สร้างคำขอให้บริการเอกสาร
+    - เขียนไฟล์
+    result: ได้คำขอที่ส่งให้ document service ได้
+    exceptions:
+    - วันที่ผิด → exit 2
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/video-postproduction/video_postpipeline/cli.py::main
+    tests:
+    - services/video-postproduction/tests/test_cli.py::test_transcript_request_command_emits_a_valid_payload
+    - services/video-postproduction/tests/test_cli.py::test_transcript_request_rejects_a_bad_date_with_exit_code_2
+    status: ใช้งานในโค้ด
+- id: M18
+  name: แอป Desktop วิดีโอ
+  purpose: เปิดและดูแลบริการตัดต่อบน Docker จากแอปเดียว
+  flows:
+  - id: FL-108
+    name: เปิดแอปแล้วเริ่มบริการ
+    actor: ผู้ใช้เครื่อง
+    trigger: เปิดแอป Desktop หรือกดเริ่ม
+    steps:
+    - เปิดได้ครั้งเดียวต่อเครื่อง
+    - ตรวจ Docker และพอร์ต
+    - สั่ง compose up
+    - รอ health ของ API และเว็บ
+    - เปิดหน้าต่าง Studio
+    result: ได้ Video Studio พร้อมใช้
+    exceptions:
+    - ไม่มี Docker → missing-docker มีลิงก์คู่มือ
+    - engine-unavailable
+    - พอร์ต 8000/3400 ถูกใช้ → port-conflict ไม่ปิดโปรเซสคนอื่น
+    - health-timeout
+    - invalid-runtime
+    - compose-failed
+    details:
+    - ครั้งแรกรอได้ 15 นาที สอบทุก 2 วินาที คำสั่งหมดเวลา 30 วินาที
+    - ยังไม่มี container จะ build
+    - บริการ postgres, redis, api, worker, web
+    - หน้าต่างปฏิเสธสิทธิ์และ popup
+    - มี CSP
+    rules: []
+    data: []
+    screens:
+    - apps/video-postproduction-desktop/src/launcher/index.html
+    api: []
+    code:
+    - apps/video-postproduction-desktop/src/main.js::startDesktopApp
+    - apps/video-postproduction-desktop/src/runtime/manager.js::RuntimeManager
+    tests:
+    - apps/video-postproduction-desktop/tests/manager.test.js::inspect is read-only and returns the canonical status shape
+    - apps/video-postproduction-desktop/tests/manager.test.js::attaches to an already healthy runtime without mutating Compose
+    status: ใช้งานในโค้ด
+  - id: FL-109
+    name: กู้บริการที่ทำงานไม่ครบ
+    actor: ผู้ใช้เครื่อง
+    trigger: กดปุ่มกู้คืนเมื่อสถานะ partial-runtime
+    steps:
+    - ตรวจสถานะบริการ
+    - ผู้ใช้ยืนยันเอง
+    - สั่งเริ่มส่วนที่ขาด
+    - รอ health
+    result: บริการครบ
+    exceptions:
+    - partial-runtime → ต้องกดกู้เอง ไม่ทำอัตโนมัติ
+    details:
+    - ควรตรวจงานที่กำลังประมวลผลก่อน
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - apps/video-postproduction-desktop/src/runtime/manager.js::RuntimeManager
+    - apps/video-postproduction-desktop/src/launcher/launcher.js::runAction
+    tests:
+    - apps/video-postproduction-desktop/tests/manager.test.js::partial runtime requires an explicit recovery action
+    status: ใช้งานในโค้ด
+  - id: FL-110
+    name: หยุด engine
+    actor: ผู้ใช้เครื่อง
+    trigger: เมนู หยุด Engine
+    steps:
+    - ถามยืนยัน
+    - หยุด web, worker, api, redis, postgres
+    - เก็บข้อมูลไว้
+    result: บริการหยุด ข้อมูลยังอยู่
+    exceptions:
+    - ไม่ยืนยัน → ไม่หยุด
+    details:
+    - ปิดหน้าต่างหรือออกแอปไม่หยุดบริการ
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - apps/video-postproduction-desktop/src/electron/lifecycle.js::confirmStopEngine
+    tests:
+    - apps/video-postproduction-desktop/tests/electron-lifecycle.test.js::window close and app quit paths never stop the runtime manager
+    - apps/video-postproduction-desktop/tests/electron-lifecycle.test.js::declining Stop Engine never stops the runtime manager
+    - apps/video-postproduction-desktop/tests/electron-lifecycle.test.js::explicit Stop Engine confirmation calls manager.stop exactly once
+    status: ใช้งานในโค้ด
+- id: M19
+  name: 'Production Hub: คลังไฟล์'
+  purpose: เก็บผลงานทุกเครื่องมือพร้อมที่มา ให้ค้น ตรวจ และดาวน์โหลด
+  flows:
+  - id: FL-111
+    name: ตรวจทะเบียนของ Hub
+    actor: ผู้ใช้ CLI
+    trigger: python -m production_hub check
+    steps:
+    - โหลด schema และ registry
+    - เทียบกับ catalog เครื่องมือ
+    - พิมพ์ผล
+    result: รู้ว่าทะเบียนครบและตรงกัน
+    exceptions:
+    - ไฟล์อ่านไม่ได้หรือไม่ตรง → รายการข้อผิดพลาด
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/production-hub/production_hub/cli.py::_check
+    tests:
+    - services/production-hub/tests/test_registry.py::test_cli_check_passes
+    - services/production-hub/tests/test_registry.py::test_missing_and_extra_tools_are_reported
+    status: ใช้งานในโค้ด
+  - id: FL-112
+    name: ดูรูปแบบไฟล์ที่รองรับ
+    actor: ผู้ใช้ CLI หรือ Console
+    trigger: python -m production_hub formats [--domain] หรือ GET /api/v1/formats
+    steps:
+    - อ่านทะเบียนรูปแบบไฟล์
+    - กรองตามหมวด
+    - พิมพ์
+    result: ได้รายการรูปแบบ
+    exceptions: []
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api:
+    - GET /api/v1/formats
+    code:
+    - services/production-hub/production_hub/cli.py::_formats
+    - services/production-hub/production_hub/api.py::HubApi
+    tests:
+    - services/production-hub/tests/test_formats.py::test_cli_check_formats_and_path
+    - services/production-hub/tests/test_formats.py::test_api_formats_runtimes_and_path
+    status: ใช้งานในโค้ด
+  - id: FL-113
+    name: หาเส้นทางแปลงจากชนิดหนึ่งไปอีกชนิด
+    actor: ผู้ใช้ CLI หรือ API
+    trigger: python -m production_hub path <source> <target> หรือ GET /api/v1/path
+    steps:
+    - ค้นกราฟการส่งต่อ
+    - ตรวจว่า runtime ที่ต้องใช้มีไหม
+    - คืนเส้นทาง
+    result: ได้เส้นทางพร้อมสิ่งที่ขาด
+    exceptions:
+    - ไม่รู้จักชนิด → ข้อผิดพลาด
+    details:
+    - ค่าเริ่มต้นไม่เกิน 5 เส้นทาง (API 1-10)
+    - --implemented-only เฉพาะที่ใช้ได้จริง
+    - --no-detect ไม่ตรวจเครื่อง
+    - หยุดที่หมวดจำกัดที่ต้องให้คนอนุมัติ
+    rules: []
+    data: []
+    screens: []
+    api:
+    - GET /api/v1/path
+    code:
+    - services/production-hub/production_hub/cli.py::_path
+    tests:
+    - services/production-hub/tests/test_formats.py::test_find_paths_prefers_implemented_routes_and_stops_at_restricted_domains
+    - services/production-hub/tests/test_formats.py::test_route_report_marks_missing_runtimes
+    status: ใช้งานในโค้ด
+  - id: FL-114
+    name: ตรวจโปรแกรมที่ติดตั้งในเครื่อง
+    actor: ผู้ใช้ CLI หรือ API
+    trigger: python -m production_hub runtimes หรือ GET /api/v1/runtimes
+    steps:
+    - ค้นตาม env และ path ที่กำหนด
+    - สรุปจำนวนตามสถานะ
+    result: รู้ว่าเครื่องมือใดใช้ได้
+    exceptions: []
+    details:
+    - API มี cache ใส่ ?refresh=1 เพื่อตรวจใหม่
+    - บางตัวเป็น manual
+    rules: []
+    data: []
+    screens: []
+    api:
+    - GET /api/v1/runtimes
+    code:
+    - services/production-hub/production_hub/cli.py::_runtimes
+    tests:
+    - services/production-hub/tests/test_formats.py::test_detect_runtime_uses_env_path_globs_and_manual
+    status: ใช้งานในโค้ด
+  - id: FL-115
+    name: นำไฟล์เดี่ยวเข้าคลัง
+    actor: ผู้ใช้ CLI
+    trigger: python -m production_hub import-file <path> --kind --tool --job
+    steps:
+    - อ่านไฟล์
+    - คำนวณ id จากเนื้อหา
+    - บันทึกผู้ผลิต สถานะ QA และชั้นความลับ
+    result: ไฟล์อยู่ในคลังพร้อมที่มา
+    exceptions:
+    - ข้อมูลผิด → รหัสข้อผิดพลาด
+    details:
+    - 'qa: accepted, rejected, needs_review'
+    - 'privacy: public, internal, client-confidential, personal'
+    - home ค่าเริ่มต้น .runtime/production-hub
+    rules: []
+    data:
+    - hub.db และคลังไฟล์ (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/production-hub/production_hub/cli.py::_import_file
+    tests:
+    - services/production-hub/tests/test_hub.py::test_cli_import_show_lineage_list_verify
+    - services/production-hub/tests/test_hub.py::test_cli_error_codes
+    status: ใช้งานในโค้ด
+  - id: FL-116
+    name: นำผลงานจาก manifest ของเครื่องมือเข้าคลัง
+    actor: ผู้ใช้ CLI
+    trigger: python -m production_hub ingest <manifest>
+    steps:
+    - เลือกตัวอ่านตามเครื่องมือ
+    - ตรวจ path และไฟล์ครบ
+    - ลงทะเบียนผลงานพร้อมสายที่มา
+    - ข้ามรายการที่ rejected
+    result: ผลงานทั้งชุดเข้าคลัง
+    exceptions:
+    - รูปแบบไม่รู้จัก path หลุด หรือไฟล์ขาด → ปฏิเสธ
+    details:
+    - ทำในธุรกรรมเดียว
+    rules: []
+    data:
+    - hub.db และคลังไฟล์ (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/production-hub/production_hub/cli.py::_ingest
+    - services/production-hub/production_hub/ingest.py::ingest_manifest
+    tests:
+    - services/production-hub/tests/test_ingest.py::test_cli_ingest
+    - services/production-hub/tests/test_ingest.py::test_graphics_batch_registers_outputs_and_skips_rejected
+    - services/production-hub/tests/test_ingest.py::test_rejects_unknown_formats_escaping_paths_and_missing_outputs
+    status: ใช้งานในโค้ด
+  - id: FL-117
+    name: ค้นและดูคลังไฟล์
+    actor: ผู้ใช้ CLI หรือ Console
+    trigger: หน้า Console แท็บคลังไฟล์, python -m production_hub list หรือ GET /api/v1/artifacts
+    steps:
+    - โหลดทะเบียน
+    - กรองตามชนิด เครื่องมือ โปรเจกต์
+    - แสดงรายการพร้อมสถานะ QA
+    result: เห็นไฟล์ที่ต้องการ
+    exceptions:
+    - ติดต่อ Hub ไม่ได้ → แสดงสถานะและวิธีเปิด Hub
+    details:
+    - limit ค่าเริ่มต้น 200 สูงสุด 500
+    - ว่างจะบอกให้ใช้ ingest
+    rules: []
+    data:
+    - hub.db (อ่าน)
+    screens:
+    - apps/production-console-web/app/page.tsx
+    api:
+    - GET /api/v1/artifacts
+    - GET /api/v1/registry
+    - GET /api/v1/health
+    code:
+    - services/production-hub/production_hub/api.py::HubApi
+    - apps/production-console-web/app/console-client.tsx::Library
+    tests:
+    - apps/production-console-web/lib/api.test.ts::builds artifact filters into the query string
+    - services/production-hub/tests/test_hub.py::test_cli_import_show_lineage_list_verify
+    status: ใช้งานในโค้ด
+  - id: FL-118
+    name: ดูรายละเอียด ที่มา และดาวน์โหลดไฟล์
+    actor: ผู้ใช้ CLI หรือ Console
+    trigger: เลือกไฟล์ใน Console หรือ python -m production_hub show|lineage
+    steps:
+    - โหลดระเบียนและต้นไม้ที่มา
+    - แสดง QA ความลับ ขนาด
+    - ดูตัวอย่างรูป
+    - ดาวน์โหลด
+    result: รู้ที่มาและได้ไฟล์
+    exceptions:
+    - ไม่พบไฟล์ → 404
+    details:
+    - ไฟล์ที่ไม่ใช่ JSON ส่งพร้อม CSP ปิดสคริปต์ผ่าน proxy
+    rules: []
+    data:
+    - hub.db และคลังไฟล์ (อ่าน)
+    screens: []
+    api:
+    - GET /api/v1/artifacts/{id}
+    - GET /api/v1/artifacts/{id}/lineage
+    - GET /api/v1/artifacts/{id}/content
+    code:
+    - services/production-hub/production_hub/api.py::HubApi
+    - apps/production-console-web/app/console-client.tsx::ArtifactDetail
+    tests:
+    - services/production-hub/tests/test_hub.py::test_cli_import_show_lineage_list_verify
+    status: ใช้งานในโค้ด
+  - id: FL-119
+    name: ตรวจความครบถ้วนของคลัง
+    actor: ผู้ใช้ CLI
+    trigger: python -m production_hub verify
+    steps:
+    - คำนวณ hash ไฟล์ทุกไฟล์
+    - เทียบกับทะเบียน
+    - รายงาน
+    result: รู้ว่ามีไฟล์เสียหรือหาย
+    exceptions:
+    - พบไฟล์เสีย → exit รหัส integrity
+    details: []
+    rules: []
+    data:
+    - คลังไฟล์ (อ่าน)
+    screens: []
+    api: []
+    code:
+    - services/production-hub/production_hub/cli.py::main
+    tests:
+    - services/production-hub/tests/test_hub.py::test_verify_detects_corruption
+    status: ใช้งานในโค้ด
+- id: M20
+  name: 'Production Hub: ส่งต่อและ flow'
+  purpose: ส่งผลงานข้ามเครื่องมือ รันเป็นขั้นมีจุดตรวจ และทำงานในคิว
+  flows:
+  - id: FL-120
+    name: ส่งไฟล์ต่อไปอีกเครื่องมือ
+    actor: ผู้ใช้ CLI หรือ Console
+    trigger: ฟอร์มส่งต่อใน Console, python -m production_hub send หรือ POST /api/v1/send
+    steps:
+    - ตรวจว่าไฟล์ผ่าน QA และมีเส้นทาง
+    - เตรียมคำขอของเครื่องมือปลายทาง
+    - รัน CLI ของเครื่องมือ
+    - นำผลเข้าคลังพร้อมสายที่มา
+    - บันทึกประวัติการส่ง
+    result: ได้ไฟล์ใหม่จากเครื่องมือปลายทาง (--dry-run ได้แค่คำสั่ง)
+    exceptions:
+    - artifact is not registered หรือ QA ไม่ accepted → ปฏิเสธ
+    - ไม่มี adapter → no send adapter
+    - ขาด param หรือค่าไม่อยู่ในตัวเลือก → ปฏิเสธ
+    - เครื่องมือล้ม → บันทึก failed ไม่มีผลค้าง
+    details:
+    - เส้นทางตาม registry/handoffs.yaml (กราฟิก วิดีโอ เสียง เอกสาร ตาราง CAD BIM เกม workflow)
+    - เส้นทาง planned แสดงว่ายังไม่เปิดใช้
+    - ใน API โหมด external ตอบ 202 เป็นงานคิว
+    - proxy ของ Console รอ POST ได้ 30 นาที
+    rules: []
+    data:
+    - sends ใน hub.db (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/send
+    code:
+    - services/production-hub/production_hub/send.py::send
+    - services/production-hub/production_hub/send.py::preflight
+    - apps/production-console-web/app/console-client.tsx::SendForm
+    tests:
+    - services/production-hub/tests/test_send.py::test_send_runs_tool_and_ingests_with_lineage
+    - services/production-hub/tests/test_send.py::test_dry_run_writes_command_only
+    - services/production-hub/tests/test_send.py::test_send_failures_are_recorded
+    - services/production-hub/tests/test_send.py::test_send_guards
+    - services/production-hub/tests/test_api.py::test_send_errors_are_reported
+    status: ใช้งานในโค้ด
+  - id: FL-121
+    name: รัน flow หลายขั้นจากไฟล์
+    actor: ผู้ใช้ CLI หรือ API
+    trigger: python -m production_hub flow run <file> หรือ POST /api/v1/flows
+    steps:
+    - ตรวจนิยาม flow
+    - โหลดเข้า hub.db
+    - ส่งทีละขั้น
+    - ถึงจุดตรวจให้หยุดรออนุมัติ
+    - จบเป็น completed
+    result: ได้ผลงานครบทุกขั้น หรือสถานะ waiting_approval
+    exceptions:
+    - นิยามผิด → รายงานทุกข้อ
+    - flow id ซ้ำแต่นิยามเปลี่ยน → ปฏิเสธ
+    - ขั้นใดล้ม → flow failed
+    - กำลังรันอยู่ → ขัดกัน
+    details:
+    - ไม่เกิน 30 ขั้น
+    - ผลที่ใช้ร่วมหลายโปรเจกต์ถูกผูกเข้าโปรเจกต์ของ flow
+    rules: []
+    data:
+    - flows ใน hub.db (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/flows
+    code:
+    - services/production-hub/production_hub/flows.py::run_flow
+    - services/production-hub/production_hub/flows.py::load_flow
+    tests:
+    - services/production-hub/tests/test_flows.py::test_cli_flow
+    - services/production-hub/tests/test_flows.py::test_flow_waits_at_gate_then_resumes_after_approval
+    - services/production-hub/tests/test_flows.py::test_failed_step_stops_the_flow
+    status: ใช้งานในโค้ด
+  - id: FL-122
+    name: เริ่ม flow จากแม่แบบ
+    actor: ผู้เรียก API
+    trigger: POST /api/v1/flow-templates/{template_id}
+    steps:
+    - เลือกแม่แบบ
+    - ตรวจ input และพารามิเตอร์
+    - สร้างนิยาม flow และโปรเจกต์
+    - รันเป็นงาน
+    result: ได้ flow ที่เริ่มทำงาน
+    exceptions:
+    - project id ผิด → ปฏิเสธ
+    - คำขอซ้ำพร้อมกันได้ flow เดียว
+    - โหมด inline ไม่รับ request key
+    details:
+    - 'แม่แบบ: promote-product (คำบรรยาย → copy → ภาพ → จุดตรวจ → เว็บ โพสต์ช่องทางเดียว), cad-render-and-spec, audio-to-game'
+    - ดูรายการที่ GET /api/v1/flow-templates
+    rules: []
+    data: []
+    screens: []
+    api:
+    - GET /api/v1/flow-templates
+    - POST /api/v1/flow-templates/{template_id}
+    code:
+    - services/production-hub/production_hub/flow_templates.py::build_template
+    tests:
+    - services/production-hub/tests/test_flow_templates.py::test_every_template_builds_a_valid_flow
+    - services/production-hub/tests/test_flow_templates.py::test_promote_flow_loads_and_fails_cleanly_on_unregistered_inputs
+    - services/production-hub/tests/test_api.py::test_external_template_deduplicates_before_flow_allocation
+    status: ใช้งานในโค้ด
+  - id: FL-123
+    name: ทำ flow ต่อหลังอนุมัติ
+    actor: ผู้ใช้ CLI หรือ API
+    trigger: python -m production_hub flow resume <id> หรือ POST /api/v1/flows/{flow_id}/resume
+    steps:
+    - อ่านสถานะ
+    - ข้ามขั้นที่เสร็จ
+    - ตรวจว่าไฟล์ในจุดตรวจอนุมัติแล้ว
+    - ส่งขั้นถัดไป
+    result: flow เดินต่อ
+    exceptions:
+    - flow ไม่รู้จัก → 422
+    - ยังไม่อนุมัติ → คง waiting_approval
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api:
+    - POST /api/v1/flows/{flow_id}/resume
+    code:
+    - services/production-hub/production_hub/flows.py::run_flow
+    tests:
+    - services/production-hub/tests/test_flows.py::test_flow_waits_at_gate_then_resumes_after_approval
+    - services/production-hub/tests/test_api.py::test_resume_of_unknown_flow_stays_422
+    status: ใช้งานในโค้ด
+  - id: FL-124
+    name: ดูสถานะ flow
+    actor: ผู้ใช้ CLI หรือ API
+    trigger: python -m production_hub flow status หรือ GET /api/v1/flows
+    steps:
+    - อ่านขั้นตอนและสถานะ
+    - คืนรายการเรียงล่าสุด
+    result: รู้ว่าติดที่ขั้นใด
+    exceptions:
+    - ไม่รู้จัก → unknown flow
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api:
+    - GET /api/v1/flows
+    - GET /api/v1/flows/{flow_id}
+    code:
+    - services/production-hub/production_hub/flows.py::flow_status
+    - services/production-hub/production_hub/flows.py::list_flows
+    tests:
+    - services/production-hub/tests/test_flows.py::test_list_flows_and_api_views
+    status: ใช้งานในโค้ด
+  - id: FL-125
+    name: สร้างสินค้าจากไฟล์ spec ของผลิตภัณฑ์
+    actor: ผู้ใช้ CLI
+    trigger: python -m production_hub product build <spec> [--dry-run]
+    steps:
+    - ตรวจ spec และไฟล์ต้นทาง
+    - ลงทะเบียนต้นทาง
+    - แปลงเป็น flow
+    - รันถึงจุดตรวจ
+    result: ได้ flow และผลงานของผลิตภัณฑ์
+    exceptions:
+    - spec ผิด → รายงานทุกข้อ
+    details:
+    - flow ผูกกับ hash ของ spec และต้นทาง
+    - --dry-run ไม่เขียนคลัง
+    rules: []
+    data:
+    - hub.db (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/production-hub/production_hub/product.py::build_product
+    tests:
+    - services/production-hub/tests/test_product.py::test_build_registers_sources_runs_gates_and_resumes
+    - services/production-hub/tests/test_product.py::test_invalid_spec_and_cli
+    status: ใช้งานในโค้ด
+  - id: FL-126
+    name: ดูสถานะการสร้างผลิตภัณฑ์
+    actor: ผู้ใช้ CLI
+    trigger: python -m production_hub product status <spec>
+    steps:
+    - คำนวณ flow จาก spec ปัจจุบันแบบไม่รัน
+    - อ่านสถานะ
+    result: รู้ว่า spec นี้ทำถึงไหน
+    exceptions:
+    - ยังไม่เคยรัน → ไม่มีสถานะ
+    details: []
+    rules: []
+    data:
+    - hub.db (อ่าน)
+    screens: []
+    api: []
+    code:
+    - services/production-hub/production_hub/product.py::product_status
+    tests:
+    - services/production-hub/tests/test_product.py::test_compile_pins_the_flow_to_spec_and_sources
+    status: ใช้งานในโค้ด
+  - id: FL-127
+    name: เปิด Hub API
+    actor: ผู้ใช้ CLI
+    trigger: python -m production_hub.api [--port 3460]
+    steps:
+    - เปิด HTTP ในเครื่อง
+    - งานที่ค้างจากรอบก่อนในโหมด inline ถูกตั้งเป็น failed
+    - รับคำขอ
+    result: Console เชื่อมต่อได้
+    exceptions: []
+    details:
+    - ฟังเฉพาะ 127.0.0.1
+    - 'POST ต้องมี X-Hub-Client: console และ Bearer token ถ้าตั้ง PRODUCTION_HUB_API_TOKEN'
+    - body ไม่เกิน 64 KiB
+    - ข้อความตอบเป็นภาษาไทย
+    - PRODUCTION_HUB_JOB_MODE inline (2 worker) หรือ external
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - services/production-hub/production_hub/api.py::main
+    - services/production-hub/production_hub/api.py::make_handler
+    tests:
+    - services/production-hub/tests/test_jobs.py::test_stale_jobs_fail_on_startup
+    status: ใช้งานในโค้ด
+  - id: FL-128
+    name: ดูหรือยกเลิกงานในคิว
+    actor: ผู้เรียก API
+    trigger: GET /api/v1/jobs/{job_id} และ POST cancel
+    steps:
+    - อ่านสถานะและ log
+    - ถ้ายกเลิกได้ตั้งเป็นยกเลิก
+    result: งานยังไม่เริ่มจะไม่ถูกรัน
+    exceptions:
+    - ยกเลิกไม่ได้ → job_not_cancellable (409)
+    details:
+    - ยกเลิกได้เฉพาะโหมด external
+    - log เก็บ 20 บรรทัด
+    - ยกเลิกหลังจองงานจะค้าง flow รอตรวจ
+    rules: []
+    data:
+    - jobs ใน hub.db (อ่าน/เขียน)
+    screens: []
+    api:
+    - GET /api/v1/jobs/{job_id}
+    - POST /api/v1/jobs/{job_id}/cancel
+    code:
+    - services/production-hub/production_hub/api.py::HubApi
+    tests:
+    - services/production-hub/tests/test_durable_jobs.py::test_cancel_before_execution_never_executes
+    - services/production-hub/tests/test_durable_jobs.py::test_cancel_after_reservation_holds_flow_until_review
+    status: ใช้งานในโค้ด
+  - id: FL-129
+    name: รันงานในคิวด้วย worker
+    actor: worker
+    trigger: python -m production_hub.worker --home --persistent-volume-confirmed [--once]
+    steps:
+    - จองงานด้วย lease
+    - ส่ง heartbeat
+    - รันเฉพาะคำสั่งที่เก็บไว้
+    - บันทึกผล
+    result: งาน external ถูกทำ
+    exceptions:
+    - ล้มก่อนเกิดผล → ลองใหม่ตามเพดาน
+    - ตายหลังเกิดผล → สถานะไม่แน่นอน รอเจ้าของตรวจ ไม่รันซ้ำ
+    details:
+    - lease 60 วินาที สอบทุก 2 วินาที
+    - home ต้องอยู่นอก repo และยืนยันว่าเป็น volume ถาวร
+    rules: []
+    data:
+    - jobs ใน hub.db (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/production-hub/production_hub/worker.py::main
+    tests:
+    - services/production-hub/tests/test_durable_jobs.py::test_competing_workers_claim_once
+    - services/production-hub/tests/test_durable_jobs.py::test_retry_is_bounded_and_backoff_is_persisted
+    - services/production-hub/tests/test_durable_jobs.py::test_crash_after_effect_requires_operator_reconcile
+    status: ใช้งานในโค้ด
+  - id: FL-130
+    name: ตัดสินงานที่ผลไม่แน่นอน (reconcile)
+    actor: เจ้าของ
+    trigger: production_hub.worker --reconcile-job --actor --evidence-ref --outcome completed|abandoned
+    steps:
+    - ตรวจหลักฐานภายนอก
+    - บันทึกผู้ตัดสินและหลักฐาน
+    - ปิดงานเป็นสำเร็จหรือทิ้ง
+    result: งานและ flow ไม่ค้าง
+    exceptions:
+    - ข้อมูลไม่ครบ → ปฏิเสธ
+    details:
+    - ตัวเลือกเสริม --worker-stopped-confirmed, --result-json
+    rules: []
+    data:
+    - jobs ใน hub.db (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/production-hub/production_hub/worker.py::main
+    tests:
+    - services/production-hub/tests/test_durable_jobs.py::test_crash_after_effect_requires_operator_reconcile
+    status: ใช้งานในโค้ด
+- id: M21
+  name: 'Production Hub: โปรเจกต์และส่งมอบ'
+  purpose: รวมผลงานต่อลูกค้า ตรวจอนุมัติ และทำแพ็กเกจส่งมอบ
+  flows:
+  - id: FL-131
+    name: สร้างโปรเจกต์
+    actor: ผู้ใช้ CLI หรือ Console
+    trigger: แท็บโปรเจกต์, python -m production_hub project create หรือ POST /api/v1/projects
+    steps:
+    - ตรวจรหัสโปรเจกต์
+    - บันทึกชื่อและลูกค้า
+    result: ได้โปรเจกต์
+    exceptions:
+    - รหัสผิดรูปหรือข้อมูลผิด → 422 workspace_error
+    details:
+    - รหัสใช้ a-z, 0-9 และ -
+    - ชื่อว่างใช้รหัสแทน
+    rules: []
+    data:
+    - projects ใน hub.db (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/projects
+    code:
+    - services/production-hub/production_hub/cli.py::_workspace
+    - apps/production-console-web/app/console-client.tsx::Projects
+    tests:
+    - services/production-hub/tests/test_workspace.py::test_cli_project_review_package
+    - services/production-hub/tests/test_api.py::test_project_review_and_package_flow
+    status: ใช้งานในโค้ด
+  - id: FL-132
+    name: ดูโปรเจกต์และไฟล์ในโปรเจกต์
+    actor: ผู้ใช้ CLI หรือ Console
+    trigger: python -m production_hub project list|show หรือ GET /api/v1/projects
+    steps:
+    - อ่านรายการโปรเจกต์
+    - เลือกดูไฟล์ สถานะตรวจ และ QA
+    result: เห็นความคืบหน้าเป็น อนุมัติ/ทั้งหมด
+    exceptions:
+    - ไม่พบ → ข้อผิดพลาด
+    details: []
+    rules: []
+    data:
+    - hub.db (อ่าน)
+    screens: []
+    api:
+    - GET /api/v1/projects
+    - GET /api/v1/projects/{project_id}
+    code:
+    - apps/production-console-web/app/console-client.tsx::ProjectDetail
+    - services/production-hub/production_hub/api.py::HubApi
+    tests:
+    - services/production-hub/tests/test_workspace.py::test_projects_collect_registered_artifacts
+    status: ใช้งานในโค้ด
+  - id: FL-133
+    name: เอาไฟล์เข้าโปรเจกต์
+    actor: ผู้ใช้ CLI หรือ API
+    trigger: python -m production_hub assign หรือ POST /api/v1/projects/{project_id}/assign
+    steps:
+    - ตรวจไฟล์และโปรเจกต์
+    - ผูกไฟล์
+    result: ไฟล์อยู่ในโปรเจกต์ สถานะ draft
+    exceptions:
+    - ไม่รู้จักไฟล์หรือโปรเจกต์ → 422
+    details: []
+    rules: []
+    data:
+    - hub.db (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/projects/{project_id}/assign
+    code:
+    - services/production-hub/production_hub/workspace.py::assign
+    tests:
+    - services/production-hub/tests/test_workspace.py::test_projects_collect_registered_artifacts
+    status: ใช้งานในโค้ด
+  - id: FL-134
+    name: เปลี่ยนสถานะตรวจงาน
+    actor: ผู้ตรวจ
+    trigger: ปุ่มสถานะใน Console, python -m production_hub review หรือ POST review
+    steps:
+    - เลือกสถานะถัดไป
+    - ตรวจว่าเปลี่ยนได้
+    - บันทึกประวัติ
+    result: ไฟล์เป็น in_review, approved, changes_requested, draft หรือ delivered
+    exceptions:
+    - ข้ามลำดับ → ปฏิเสธ
+    - อนุมัติไฟล์ที่ QA ไม่ accepted → ปฏิเสธ
+    details:
+    - draft → in_review/approved
+    - in_review → approved/changes_requested
+    - changes_requested → draft/in_review
+    - approved → delivered/changes_requested
+    - delivered จบ
+    rules: []
+    data:
+    - reviews ใน hub.db (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/projects/{project_id}/review
+    code:
+    - services/production-hub/production_hub/workspace.py::set_review
+    - apps/production-console-web/app/console-client.tsx::ProjectDetail
+    tests:
+    - services/production-hub/tests/test_workspace.py::test_review_transitions_and_history
+    - services/production-hub/tests/test_workspace.py::test_qa_rejected_artifacts_cannot_be_approved
+    - apps/production-console-web/lib/api.test.ts::mirrors hub review transitions
+    status: ใช้งานในโค้ด
+  - id: FL-135
+    name: ทำแพ็กเกจส่งมอบ
+    actor: ผู้ใช้ CLI หรือ Console
+    trigger: ปุ่มสร้างแพ็กเกจ, python -m production_hub package [--include-personal] หรือ POST package
+    steps:
+    - เลือกเฉพาะไฟล์ที่อนุมัติ
+    - ตรวจ hash
+    - เขียน zip พร้อม delivery-manifest.json และ README ภาษาไทย
+    result: ได้ไฟล์ zip ในเครื่อง ยังไม่ส่งให้ใคร
+    exceptions:
+    - ไม่มีไฟล์อนุมัติหรือคลังเสีย → workspace_error / contract_violation (422)
+    details:
+    - ไฟล์ชั้น personal ไม่ใส่เว้นแต่สั่ง
+    - ผู้ใช้ส่งให้ลูกค้าเอง
+    rules: []
+    data:
+    - คลังไฟล์ (อ่าน)
+    - แพ็กเกจ zip (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/projects/{project_id}/package
+    code:
+    - services/production-hub/production_hub/workspace.py::build_package
+    tests:
+    - services/production-hub/tests/test_workspace.py::test_package_contains_only_approved_and_verifies
+    - services/production-hub/tests/test_workspace.py::test_package_refuses_empty_or_corrupted_store
+    status: ใช้งานในโค้ด
+  - id: FL-136
+    name: จัดการ brand kit
+    actor: ผู้ใช้ CLI
+    trigger: python -m production_hub brand register|show
+    steps:
+    - ตรวจ brand-kit.v1
+    - บันทึกหรือแสดง
+    result: โปรเจกต์ใช้สีและชื่อแบรนด์ได้
+    exceptions:
+    - ไฟล์ไม่ตรง schema → ปฏิเสธ
+    details: []
+    rules: []
+    data:
+    - brands ใน hub.db (เขียน/อ่าน)
+    screens: []
+    api: []
+    code:
+    - services/production-hub/production_hub/cli.py::_workspace
+    tests:
+    - services/production-hub/tests/test_workspace.py::test_projects_collect_registered_artifacts
+    status: ใช้งานในโค้ด
+- id: M22
+  name: Pipeline รายงานรายเดือน
+  purpose: ต่อหลายเครื่องมือเป็นรายงานรายเดือนในคำสั่งเดียว
+  flows:
+  - id: FL-137
+    name: ทำรายงานรายเดือน
+    actor: ผู้ใช้ CLI
+    trigger: python -m production_pipelines.cli monthly_report --config --output
+    steps:
+    - ทำความสะอาดข้อมูล
+    - ทำกราฟ
+    - ทำ spreadsheet
+    - ทำเอกสารรายงาน
+    - ตรวจสัญญาและเผยแพร่ทีเดียว
+    result: ได้โฟลเดอร์รายงานพร้อม manifest
+    exceptions:
+    - input ผิด → exit 2
+    - ขั้นใดล้ม → exit 3
+    - ผลผิดสัญญา → exit 4
+    - output มีอยู่แล้ว → exit 5
+    details:
+    - เผยแพร่แบบ atomic ไม่มีผลครึ่งเดียว
+    rules: []
+    data:
+    - โฟลเดอร์รายงาน (เขียน)
+    screens: []
+    api: []
+    code:
+    - services/production-pipelines/production_pipelines/runner.py::run_monthly_report
+    tests:
+    - services/production-pipelines/tests/test_e2e_monthly_report.py::test_monthly_report_runs_end_to_end_with_real_stage_clis
+    - services/production-pipelines/tests/test_e2e_monthly_report.py::test_monthly_report_refuses_existing_output
+    status: ใช้งานในโค้ด
+- id: M23
+  name: ย้อนดูงานและคู่มือทำมือ
+  purpose: ดูประวัติงาน ตรวจว่าไฟล์ไม่ถูกแก้ และรู้วิธีทำซ้ำด้วยมือ
+  flows:
+  - id: FL-138
+    name: ดูประวัติงาน
+    actor: ผู้ใช้ CLI
+    trigger: python -m book_production_platform.production_trace history --root [--tool] [--limit]
+    steps:
+    - อ่าน history.jsonl
+    - กรอง
+    - พิมพ์
+    result: เห็นงานล่าสุด
+    exceptions: []
+    details:
+    - ค่าเริ่มต้น 50 รายการ
+    - เก็บเฉพาะ metadata ไม่เก็บเนื้อหา
+    rules: []
+    data:
+    - history.jsonl (อ่าน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/production_trace/cli.py::main
+    tests:
+    - packages/production-trace/tests/test_trace.py::test_cli_history_show_manual_verify
+    status: ใช้งานในโค้ด
+  - id: FL-139
+    name: ดู trace ของงาน
+    actor: ผู้ใช้ CLI
+    trigger: python -m book_production_platform.production_trace show <job_id> --root
+    steps:
+    - หางาน
+    - พิมพ์ขั้นตอนและค่าที่ใช้
+    result: รู้ว่างานทำอะไรบ้าง
+    exceptions:
+    - ไม่พบงาน → ข้อผิดพลาด
+    details: []
+    rules: []
+    data:
+    - trace.json (อ่าน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/production_trace/cli.py::main
+    tests:
+    - packages/production-trace/tests/test_trace.py::test_cli_history_show_manual_verify
+    status: ใช้งานในโค้ด
+  - id: FL-140
+    name: เปิดคู่มือทำมือของงาน
+    actor: ผู้ใช้ CLI
+    trigger: python -m book_production_platform.production_trace manual <job_id> --root
+    steps:
+    - หางาน
+    - พิมพ์ MANUAL-STEPS.md
+    result: ได้ขั้นตอนทำซ้ำในโปรแกรมทั่วไป
+    exceptions:
+    - ไม่พบคู่มือ → ข้อผิดพลาด
+    details: []
+    rules: []
+    data:
+    - MANUAL-STEPS.md (อ่าน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/production_trace/cli.py::main
+    - src/book_production_platform/production_trace/guide.py::ManualGuide
+    tests:
+    - packages/production-trace/tests/test_trace.py::test_trace_history_and_manual
+    status: ใช้งานในโค้ด
+  - id: FL-141
+    name: ตรวจว่าไฟล์ของงานไม่ถูกแก้
+    actor: ผู้ใช้ CLI
+    trigger: python -m book_production_platform.production_trace verify <job_id> --root
+    steps:
+    - อ่าน hash ใน trace
+    - คำนวณใหม่
+    - รายงาน
+    result: ผ่านหรือไม่ผ่าน
+    exceptions:
+    - ไม่ตรง → exit 1
+    details: []
+    rules: []
+    data:
+    - ไฟล์ผลงาน (อ่าน)
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/production_trace/cli.py::main
+    tests:
+    - packages/production-trace/tests/test_trace.py::test_verify_detects_tampering
+    status: ใช้งานในโค้ด
+  - id: FL-142
+    name: ให้ AI เขียนคู่มือสำหรับโปรแกรมที่เลือก
+    actor: ผู้ใช้ CLI
+    trigger: python -m book_production_platform.production_trace explain <job_id> --program
+    steps:
+    - อ่าน IR และคู่มือเดิม
+    - AI เขียนใหม่สำหรับโปรแกรมนั้น
+    - แทรกค่าจริงจาก engine และทำเครื่องหมายส่วนที่มีปัญหา
+    - เขียน MANUAL-AI.md
+    result: ได้คู่มือเฉพาะโปรแกรม
+    exceptions:
+    - ไม่มี config → provider_not_configured, โหมด shadow → shadow_mode_only (exit 2)
+    - งานเก่าไม่มี manual-facts.json → ให้รันงานใหม่
+    - ข้อมูลไม่พอ → exit 4
+    - ชื่อโปรแกรมไม่รองรับหรือมีคำสั่งแฝง → ปฏิเสธ
+    details:
+    - config จาก --provider-config หรือ PRODUCTION_AI_MANUAL_CONFIG
+    - ค่าตัวเลขมาจากงาน ไม่ใช่ AI
+    - ความล้มของคู่มือ AI ไม่ทำให้งานหลักล้ม
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/production_trace/cli.py::main
+    - src/book_production_platform/production_trace/ai_manual.py::schedule_ai_manual
+    tests:
+    - packages/production-trace/tests/test_ai_manual.py::test_finish_writes_ai_manual_in_live_mode_and_never_fails
+    - packages/production-trace/tests/test_ai_manual.py::test_unsupported_program_and_injected_program
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-143
+    name: ประเมิน AI เขียนคู่มือ
+    actor: ผู้ดูแล
+    trigger: python -m book_production_platform.production_trace ai-manual-shadow --provider-config --cases --output
+    steps:
+    - อ่านชุด EVAL-MANUAL-12
+    - เรียกโมเดล
+    - ตรวจ gate
+    - เขียนรายงาน
+    result: ได้รายงาน gate
+    exceptions:
+    - ไม่ผ่าน → exit 6
+    details:
+    - งบที่ .runtime/ai-manual-budget
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - src/book_production_platform/production_trace/ai_manual_eval.py::run_manual_shadow
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-144
+    name: เทียบภาพจาก engine กับภาพที่ทำมือ
+    actor: ผู้ใช้ CLI
+    trigger: python scripts/reverse_image_diff.py <engine> <manual> [--region] [--threshold] [--diff]
+    steps:
+    - เปิดสองภาพ
+    - เทียบพิกเซลตามบริเวณ
+    - รายงานความต่างและภาพ diff
+    result: รู้ว่าคู่มือทำมือได้ผลตรงแค่ไหน
+    exceptions:
+    - ขนาดไม่เท่ากัน → exit 2
+    details:
+    - threshold ค่าเริ่มต้น 16
+    - --json
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - scripts/reverse_image_diff.py::main
+    tests:
+    - tests/test_reverse_image_diff.py::test_region_difference_is_reported
+    - tests/test_reverse_image_diff.py::test_size_mismatch_exits_2
+    status: ใช้งานในโค้ด
+- id: M24
+  name: 'คำสั่ง art: งานภาพในเครื่องทำงาน'
+  purpose: ร่างภาพ ทำภาพจริง ใส่ข้อความไทย และเรนเดอร์ 3D จากคำสั่งเดียว
+  flows:
+  - id: FL-145
+    name: ร่างภาพด้วย GPU ในเครื่อง
+    actor: ผู้ใช้ CLI
+    trigger: art draft "<prompt>" [-n]
+    steps:
+    - โหลดโมเดลในเครื่อง
+    - สร้างหลายภาพ
+    - ทำ contact.png และ prompt.json
+    result: ได้ภาพร่างให้เลือก ไม่มีค่าใช้จ่าย
+    exceptions:
+    - ไม่มี GPU หรือไลบรารี → ข้อผิดพลาด
+    details:
+    - จำนวนเริ่มต้น 8
+    - sd-turbo หรือ sdxl-turbo
+    - ขนาด 512 steps 2
+    - ผลอยู่ที่ ./art-out/<เวลา>-<ชื่อ>/
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/art_cli/cli.py::cmd_draft
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-146
+    name: ทำภาพจริงแบบมีค่าใช้จ่าย
+    actor: ผู้ใช้ CLI
+    trigger: art final "<prompt>" [--max-usd] [--yes]
+    steps:
+    - ขอประเมินราคา (dry run)
+    - ตรวจเพดานและให้ยืนยัน
+    - ส่งงานพร้อม idempotency key
+    - สอบผลทุก 3 วินาที
+    - บันทึกภาพ
+    result: ได้ภาพคุณภาพสูง
+    exceptions:
+    - ไม่มี --yes เมื่อไม่มีจอโต้ตอบ → ปฏิเสธ
+    - ราคาเกิน --max-usd → ไม่ส่ง
+    - รอเกิน 300 วินาที → ใช้ key เดิมรับต่อได้โดยไม่จ่ายซ้ำ
+    - เกินเพดานต่อเดือน → ถูกปฏิเสธ
+    details:
+    - โมเดล gpt-image-1.5 ผ่าน ai-gateway
+    - --max-usd ค่าเริ่มต้น 0.25
+    - เพดาน 3 USD ต่อเดือน
+    - อัตราส่วน 1:1, 3:2, 2:3 ความละเอียด draft, standard, high
+    - token จาก CLAUDE_ART_TOKEN หรือตัวเก็บความลับ ไม่พิมพ์ออก
+    - ไม่ตาม redirect
+    - gateway อื่นต้องใช้ token ของตัวเอง (ART_GATEWAY_URL)
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/art_cli/cli.py::cmd_final
+    tests:
+    - packages/art-cli/tests/test_art.py::test_final_refuses_paid_work_without_yes_when_not_interactive
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-147
+    name: ใส่ข้อความไทยบนภาพ
+    actor: ผู้ใช้ CLI
+    trigger: art text <image> "<ข้อความ>"
+    steps:
+    - วางข้อความด้วย resvg และฟอนต์ Prompt
+    - ใส่แถบเงารองพื้น
+    - เตือนถ้าข้อความถูกตัด
+    - บันทึก <ชื่อ>-text.png
+    result: ได้ภาพมีข้อความคมชัด
+    exceptions:
+    - ไม่มี resvg หรือฟอนต์ → ข้อผิดพลาด
+    details:
+    - ตำแหน่งเริ่มต้นด้านล่าง
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/art_cli/cli.py::cmd_text
+    tests:
+    - packages/art-cli/tests/test_art.py::test_fit_shrinks_then_truncates
+    status: ใช้งานในโค้ด
+  - id: FL-148
+    name: ทำภาพจากแม่แบบ
+    actor: ผู้ใช้ CLI
+    trigger: art template <ชื่อ> [--size] [--brand]
+    steps:
+    - เลือกแม่แบบ
+    - จัดข้อความให้พอดี
+    - ตรวจ contrast และขอบเขต
+    - เรนเดอร์ PNG
+    result: ได้ภาพตามแม่แบบ
+    exceptions:
+    - product ไม่ใส่รูป หรือ device ไม่ใส่ screen → ปฏิเสธ
+    details:
+    - แม่แบบ poster, split, card, quote, stat, list, price, compare, event, product, device
+    - ขนาดเริ่มต้น square
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/art_cli/cli.py::cmd_template
+    tests:
+    - packages/art-cli/tests/test_art.py::test_templates_produce_svg_with_text_group
+    - packages/art-cli/tests/test_layouts.py::test_layouts_render_valid_svg_inside_the_canvas
+    status: ใช้งานในโค้ด
+  - id: FL-149
+    name: ทำภาพเป็นชุดจากไฟล์ spec (รวม carousel)
+    actor: ผู้ใช้ CLI
+    trigger: art batch <spec.yaml>
+    steps:
+    - อ่านรายการงาน
+    - เรนเดอร์ทีละชิ้นหรือเป็นสไลด์
+    - ตรวจคุณภาพ
+    - เขียน report.json และ contact.png
+    result: ได้ภาพทั้งชุดพร้อมรายงาน
+    exceptions:
+    - ชื่อซ้ำหรือหลุดโฟลเดอร์ → กันไว้
+    - spec ผิด → ข้อผิดพลาด
+    details:
+    - carousel 2-20 สไลด์
+    - ค่าใน YAML อ่านเป็นข้อความ
+    - เตือน contrast ต่ำกว่า 3.0/4.5 เขตปลอดภัย ล้นกรอบ ไฟล์เกิน 5 MB
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/art_cli/cli.py::cmd_batch
+    - packages/art-cli/art_cli/cli.py::render_job
+    - packages/art-cli/art_cli/cli.py::render_carousel
+    tests:
+    - packages/art-cli/tests/test_art.py::test_render_job_writes_png_and_report
+    - packages/art-cli/tests/test_art.py::test_batch_names_do_not_collide_or_escape
+    - packages/art-cli/tests/test_layouts.py::test_carousel_names_slides_and_marks_pages
+    status: ใช้งานในโค้ด
+  - id: FL-150
+    name: ตัดพื้นหลังภาพ
+    actor: ผู้ใช้ CLI
+    trigger: art cutout <image> [--shadow]
+    steps:
+    - ตัดพื้นหลังด้วย rembg บน CPU
+    - ใส่เงาถ้าสั่ง
+    - บันทึก PNG โปร่งใส
+    result: ได้ภาพวัตถุไม่มีพื้นหลัง
+    exceptions:
+    - ไม่มีไลบรารี → ข้อผิดพลาด
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/art_cli/cli.py::cmd_cutout
+    tests:
+    - packages/art-cli/tests/test_layouts.py::test_cutout_keeps_existing_palette_transparency
+    - packages/art-cli/tests/test_layouts.py::test_shadow_adds_a_soft_edge
+    status: ใช้งานในโค้ด
+  - id: FL-151
+    name: ดูขนาดภาพของแต่ละ platform
+    actor: ผู้ใช้ CLI
+    trigger: art sizes
+    steps:
+    - อ่านรายการ platform
+    - พิมพ์ขนาด
+    result: รู้ขนาดที่ใช้
+    exceptions: []
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/art_cli/cli.py::cmd_sizes
+    tests:
+    - packages/art-cli/tests/test_layouts.py::test_platform_sizes_are_presets
+    status: ใช้งานในโค้ด
+  - id: FL-152
+    name: ตรวจภาพเทียบข้อกำหนด
+    actor: ผู้ใช้ CLI
+    trigger: art check <ไฟล์หรือรายงาน>
+    steps:
+    - ถ้าเป็นโฟลเดอร์ที่มี report.json พิมพ์คำเตือนจากรายงานและเช็กว่ารูปยังอยู่
+    - ถ้าเป็นไฟล์ภาพ อ่านขนาด โหมดสี และน้ำหนัก
+    - พิมพ์ OK หรือ WARN
+    result: รู้ว่าพร้อมโพสต์ไหม
+    exceptions:
+    - รูปในรายงานหาย → WARN (missing)
+    - ไฟล์เดี่ยวไม่พบ → ข้อผิดพลาด
+    details:
+    - ไฟล์เกิน 5000 KB → WARN >5MB
+    - ไม่ตรวจข้อความในภาพซ้ำ
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/art_cli/cli.py::cmd_check
+    tests:
+    - packages/art-cli/tests/test_art.py::test_check_finds_files_of_a_report_with_relative_or_moved_paths
+    status: ใช้งานในโค้ด
+  - id: FL-153
+    name: เรนเดอร์ 3D ด้วย Blender
+    actor: ผู้ใช้ CLI
+    trigger: art 3d turntable|shot|logo
+    steps:
+    - เตรียมฉากจากโมเดลหรือข้อความโลโก้
+    - เรนเดอร์ด้วย Blender
+    - เข้ารหัสวิดีโอหรือภาพ
+    result: ได้ภาพหรือวิดีโอ 3D
+    exceptions:
+    - ไม่มี Blender หรือ inkscape → ข้อผิดพลาด
+    details:
+    - 72 เฟรม 24 fps 48 samples Cycles
+    - mp4 ใช้ nvenc ถ้าไม่ได้ใช้ libx264 ขนาดเป็นเลขคู่
+    - พื้นใสได้ webm
+    - มี gif
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/art_cli/cli.py::cmd_3d
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-154
+    name: เตรียมการ์ด social ให้เว็บ Next.js
+    actor: ผู้ดูแลเว็บ
+    trigger: og-rollout/prep.sh <clone> <live-url> <png> [alt]
+    steps:
+    - ตรวจว่าเป็น PNG 1200x630
+    - สร้าง worktree branch feat/og-image
+    - คัดลอกเป็น public/og.png
+    - ถ้าให้ alt แก้ layout ด้วย transform.py
+    result: ได้ worktree ที่มีการ์ดพร้อมตรวจ
+    exceptions:
+    - ไฟล์ผิดขนาด → FAIL
+    - layout แก้อัตโนมัติไม่ได้ → MANUAL ให้แก้เอง
+    - worktree เป็นของ clone อื่น → FAIL
+    details:
+    - ไม่เขียนทับ test ของ og ที่มีอยู่
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/og-rollout/transform.py::fail
+    tests:
+    - packages/art-cli/tests/test_og_transform.py::test_refuses_to_overwrite_an_existing_og_test
+    - packages/art-cli/tests/test_og_transform.py::test_keeps_single_quoted_entries_and_drops_their_text
+    status: ใช้งานในโค้ด
+  - id: FL-155
+    name: ตรวจเว็บหลังใส่การ์ด
+    actor: ผู้ดูแลเว็บ
+    trigger: og-rollout/check.sh <worktree> <live-url> <port>
+    steps:
+    - รัน test, lint, typecheck, build
+    - เปิดเซิร์ฟเวอร์ในเครื่อง
+    - อ่าน sitemap และทุกหน้า
+    - ตรวจ og:image และ twitter card
+    result: ได้สรุปจำนวนหน้าที่ผ่าน/ไม่ผ่าน
+    exceptions:
+    - ขั้นใดล้ม → FAIL พร้อม log
+    - พอร์ตถูกใช้ → FAIL
+    - sitemap อ่านไม่ได้ → FAIL
+    details:
+    - ตรวจเฉพาะในเครื่อง 127.0.0.1
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/og-rollout/transform.py::fail
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-156
+    name: ส่งการ์ดขึ้น main
+    actor: ผู้ดูแลเว็บ
+    trigger: og-rollout/ship.sh <clone> <path>...
+    steps:
+    - commit เฉพาะ path ที่ระบุ
+    - ตรวจว่ามีหนึ่ง commit
+    - fast-forward main
+    - push
+    - เข้าคิว deploy ถ้ามีตัวคิว
+    result: การ์ดอยู่บน main
+    exceptions:
+    - มีไฟล์อื่นปน → FAIL
+    - main ไม่สะอาด → FAIL
+    - push ล้มรันซ้ำได้
+    - คิว deploy ล้ม → exit 3
+    details:
+    - สคริปต์ push ตรงเข้า main ซึ่งขัดกับกติกาเจ้าของที่ให้ผ่าน branch และ PR
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - packages/art-cli/og-rollout/transform.py::fail
+    tests: []
+    status: ใช้งานในโค้ด
+not_flows:
+- path: services/video-postproduction-api/video_postproduction/main.py
+  why: ตั้งค่าแอปและ health check (GET /healthz)
+- path: GET /health
+  why: health check ของบริการ graphics, spreadsheet, documents, data, marketing, web, workflow
+- path: GET /healthz
+  why: health check ของบริการวิดีโอ
+- path: apps/production-console-web/app/api/hub/[...path]/route.ts
+  why: proxy ส่งต่อไป Hub API พร้อมตรวจ Host/Origin ไม่ใช่งานของผู้ใช้ (ใช้ร่วมกับ flow ของ Hub)
+- path: GET /api/hub/{path}
+  why: proxy ของ Console
+- path: POST /api/hub/{path}
+  why: proxy ของ Console
+- path: apps/production-console-web/app/not-found.tsx
+  why: หน้าไม่พบ
+- path: packages/brief-adapter-kit
+  why: ไลบรารีกลางของ AI adapter และ ledger
+- path: src/book_production_platform/brief_adapter_kit
+  why: ไลบรารีกลาง (สำเนาเดียวกับ package)
+- path: src/book_production_platform/graphics_ir
+  why: โมเดลข้อมูล
+- path: src/book_production_platform/spreadsheet_ir
+  why: โมเดลข้อมูล
+- path: src/book_production_platform/audio_ir
+  why: โมเดลข้อมูล
+- path: src/book_production_platform/bim_ir
+  why: โมเดลข้อมูล
+- path: src/book_production_platform/cad_ir
+  why: โมเดลข้อมูล
+- path: src/book_production_platform/game_ir
+  why: โมเดลข้อมูล
+- path: src/book_production_platform/data_pipeline_ir
+  why: โมเดลข้อมูล
+- path: packages/data-production-ir
+  why: โมเดลข้อมูล
+- path: packages/document-production-ir
+  why: โมเดลข้อมูล
+- path: packages/marketing-production-ir
+  why: โมเดลข้อมูล
+- path: packages/web-production-ir
+  why: โมเดลข้อมูล
+- path: packages/workflow-production-ir
+  why: โมเดลข้อมูล
+- path: packages/video-postproduction-edl
+  why: schema ของ EDL
+- path: packages/production-trace
+  why: สำเนาของ production_trace ใน src นับเป็นของเดียว
+- path: packages/file-intake
+  why: สำเนาของ file_intake ใน src นับเป็นของเดียว
+- path: packages/art-cli/install.sh
+  why: ติดตั้งเครื่องมือ art ไม่ใช่ผลงาน
+- path: services/production-hub/production_hub/blender_stl_to_glb.py
+  why: สคริปต์ภายในที่ Hub เรียกใน Blender
+- path: src/book_production_platform/scene3d/blender_worker.py
+  why: worker ภายใน
+- path: scripts/check.py
+  why: ชุดตรวจของนักพัฒนา
+- path: scripts/audio_boundary_check.py
+  why: ตรวจขอบเขตโค้ดของนักพัฒนา
+- path: scripts/graphics_fork_parity.py
+  why: เทียบโค้ดกับ fork เก่า
+- path: scripts/parity_status.py
+  why: สถานะคู่มือของนักพัฒนา
+- path: apps/video-postproduction-desktop/scripts
+  why: สคริปต์ build และตรวจตัวติดตั้ง
+- path: examples/audio/generate_fixture.py
+  why: สร้างไฟล์ตัวอย่างสำหรับทดสอบ
+open_questions:
+- DOCPACK ไม่มีตารางกฎธุรกิจ (BR) จึงใส่ rules ว่างทุก flow จะทำตารางกฎหรือไม่
+- 'เอกสารไม่ตรงโค้ด: SRS ระบุว่าไม่มี login แต่ video API ต้องใช้ token ตอนเขียน และ Hub API รองรับ token'
+- 'เอกสารไม่ตรงโค้ด: SRS ระบุ HTTP มีเพียง GET /health กับ POST /v1/graphics/batches แต่โค้ดมี API อีกหลายบริการ'
+- 'เอกสารไม่ตรงโค้ด: UX-flows ระบุว่าไม่มีเว็บถาวร แต่ apps/ มีเว็บ 2 ตัวและแอป Desktop'
+- 'เอกสารไม่ตรงโค้ด: PRD/SRS ระบุว่ายังไม่มี CMYK, bleed, crop mark แต่ graphics export ทำได้แล้ว และมีขนาด A4 แล้ว'
+- หน้าเว็บวิดีโอไม่ส่ง token ถ้าตั้ง VIDEO_EDITOR_API_TOKEN และปิด allow_unauthenticated การสร้างและแก้จากเว็บจะถูกปฏิเสธ
+  ตั้งใจหรือไม่
+- recover_stale_jobs ไม่มีตัวเรียกในโค้ดที่รัน งานค้างหลัง worker ตายจะกู้อย่างไร
+- highlights มี build_confirmed_edl แต่ไม่มีคำสั่งหรือ route ให้ยืนยันข้อเสนอเป็น EDL
+- file_intake แนะนำเส้นทาง audio-batch.v1 แต่ audio CLI มีเฉพาะคำสั่ง master รับ AudioIR
+- og-rollout/ship.sh push ตรงเข้า main ยังใช้อยู่หรือไม่
+- ai-manual-shadow, video-highlights brief-shadow, art draft, art 3d และสคริปต์ check.sh/ship.sh ไม่พบเทสต์ที่ตรงกับ
+  flow
