@@ -48,6 +48,12 @@ class OpenAICompatibleTranscriptionProvider:
         metadata: MediaMetadata,
         language: str | None = None,
     ) -> NormalizedTranscript:
+        if not self.model_name:
+            # Not in the constructor: the worker also builds a provider for jobs that only render.
+            raise TranscriptionProviderError(
+                "transcription_provider_not_configured",
+                "The OpenAI-compatible transcription model is not configured",
+            )
         path = Path(audio_path)
         form_data: dict[str, str | list[str]] = {
             "model": self.model_name,
@@ -91,6 +97,12 @@ class OpenAICompatibleTranscriptionProvider:
             raise TranscriptionProviderError(
                 "transcription_invalid_response",
                 "The transcription provider returned an invalid payload",
+            )
+        if payload.get("text") and not payload.get("segments"):
+            # Captions need times; without this check the job would finish with an empty transcript.
+            raise TranscriptionProviderError(
+                "transcription_invalid_response",
+                "The transcription model returned text without timed segments",
             )
         return normalize_provider_result(
             payload,

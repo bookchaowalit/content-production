@@ -112,6 +112,10 @@ OPENAI_COMPATIBLE_BASE_URL=https://your-compatible-gateway.example/v1
 OPENAI_COMPATIBLE_TRANSCRIPTION_MODEL=your-model
 ```
 
+ต้องระบุ model เอง และ endpoint ต้องคืน `segments` ที่มีเวลา เพราะซับต้องใช้เวลา
+`gpt-transcribe` ของ OpenAI คืนเฉพาะข้อความ จึงใช้ตรงนี้ไม่ได้ (`whisper-1` และ
+`gpt-4o-mini-transcribe` ปิดวันที่ 2027-02-26)
+
 การส่ง authorization ให้ gateway ต้องเพิ่มผ่าน deployment secret/transport
 ของ environment จริง; ค่า secret ไม่ถูกเก็บใน database, transcript, EDL หรือ
 structured logs ของ engine
